@@ -288,7 +288,7 @@ static _WiFiStub WiFi;
 // ─── Version ─────────────────────────────────────────────────
 // Base version is shared by every board; the board's fw_suffix
 // distinguishes one binary from another (e.g. "v1.4.2-ikoka").
-#define FW_VERSION_BASE "v1.4.2"
+#define FW_VERSION_BASE "v1.4.2-08b5-3400us"
 static String fwVersion;   // populated in setup()
 
 // ─── Task watchdog — self-heal on loop() hang ───────────────
@@ -314,9 +314,13 @@ public:
             0);
     }
 
+    int16_t readRegister08B5(uint8_t& value) {
+        return readRegister(0x08B5, &value, 1);
+    }
+
     int16_t applyRegisterPatch08B5() {
         uint8_t value = 0;
-        int16_t state = readRegister(0x08B5, &value, 1);
+        int16_t state = readRegister08B5(value);
         if (state != RADIOLIB_ERR_NONE) return state;
         value |= 0x01;
         return writeRegister(0x08B5, &value, 1);
@@ -532,6 +536,13 @@ Snapshot capture() {
     snap.firmwareVersion = fwVersion;
     snap.radioStandby = radioStandby;
     snap.autoCadEnabled = autoCadEnabled;
+    if (radioReady) {
+        uint8_t value = 0;
+        if (radio.readRegister08B5(value) == RADIOLIB_ERR_NONE) {
+            snap.sx126xRegister08B5 = value;
+            snap.sx126xRegister08B5Valid = true;
+        }
+    }
     snap.hasBatteryChargeRatePctPerHour = BOARD.battery.fuel_gauge_i2c_addr != 0 &&
         BOARD.battery.fuel_gauge_crate_reg != 0;
     if (snap.hasBatteryChargeRatePctPerHour) {
@@ -994,6 +1005,9 @@ bool applyConfig(const RadioConfig& cfg) {
                currentLimitAfter);
     if (state != RADIOLIB_ERR_NONE) return false;
 
+    state = radio.setPaRampTime(RADIOLIB_SX126X_PA_RAMP_3400U);
+    if (state != RADIOLIB_ERR_NONE) return false;
+
     state = radio.setSyncWord(cfg.syncword);
     if (state != RADIOLIB_ERR_NONE) return false;
 
@@ -1067,9 +1081,11 @@ void handleLoRaRx() {
     rxPayload[5] = (signal_rssi >> 8) & 0xFF;
     memcpy(rxPayload + 6, rxBuf, len);
 
-    broadcastFrame(CMD_RX_PACKET, rxPayload, 6 + len);
     lastPacketTime = millis();
     startReceive();
+
+    // Only broadcast the frame AFTER we startReceive() so we don't delay being ready for the next RX packet.
+    broadcastFrame(CMD_RX_PACKET, rxPayload, 6 + len);
 }
 
 // ─── RF requests ────────────────────────────────────────────
@@ -2205,7 +2221,26 @@ void maybeResetAgc() {
         RADIOLIB_ERR_NONE,
         []() { RFFrontEnd::prepareStandby(); },
         []() { return radio.standby(); },
-        []() { return radio.resetAGC(); },
+        []() {
+            int16_t state = radio.resetAGC();
+
+            if (BOARD.sx126x_register_patch) {
+                const int16_t patchState =
+                    radio.applyRegisterPatch08B5();
+
+                if (patchState != RADIOLIB_ERR_NONE) {
+                    Serial.printf(
+                        "[AGC] 0x08B5 patch failed: %d\n",
+                        patchState);
+                }
+
+                if (state == RADIOLIB_ERR_NONE) {
+                    state = patchState;
+                }
+            }
+
+            return state;
+        },
         []() { return startReceive(); });
     const uint32_t attemptedAt = millis();
     agcMaintenanceSchedule.recordAttempt(attemptedAt);
