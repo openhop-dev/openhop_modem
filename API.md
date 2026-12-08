@@ -3,7 +3,7 @@
 This firmware exposes a small HTTP API alongside the web UI.
 
 All API routes:
-- are LAN-only
+- restrict access to the [LAN/VPN source-IP allowlist](docs/networking.md#network-exposure-lan-only-by-design)
 - use the same HTTP Basic Auth as the web UI
 - use username `admin`
 - return JSON on success

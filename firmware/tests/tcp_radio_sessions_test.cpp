@@ -327,23 +327,33 @@ static void partialInterleaving() {
 }
 static void lanAdmission() {
     const uint16_t ports[] = {5055,5056,5057,5058};
-    const IPAddress privateIPs[] = {IPAddress(10,1,2,3),IPAddress(172,16,2,3),IPAddress(169,254,2,3),IPAddress(127,0,0,2)};
-    for (uint8_t target = 0; target < 4; ++target) {
-        REQUIRE(TCPServer::beginRadios(ports, 4, "t", onCommand));
-        std::vector<std::shared_ptr<RadioSocketStub>> sockets;
-        for (uint8_t radio = 0; radio < 4; ++radio) {
-            sockets.push_back(connectRadio(ports[radio], radio == target ? IPAddress(8,8,8,8) : privateIPs[radio]));
-            append(sockets.back(), frame(CMD_AUTH, {'t'}));
+    const IPAddress accepted[][4] = {
+        {IPAddress(10,1,2,3),IPAddress(172,16,2,3),IPAddress(169,254,2,3),IPAddress(127,0,0,2)},
+        {IPAddress(100,64,0,0),IPAddress(100,64,0,1),IPAddress(100,100,100,1),IPAddress(100,127,255,255)},
+    };
+    const IPAddress rejected[] = {
+        IPAddress(8,8,8,8), IPAddress(100,63,255,255), IPAddress(100,128,0,0),
+    };
+    for (const auto& allowedIPs : accepted) {
+        for (const auto& rejectedIP : rejected) {
+            for (uint8_t target = 0; target < 4; ++target) {
+                REQUIRE(TCPServer::beginRadios(ports, 4, "t", onCommand));
+                std::vector<std::shared_ptr<RadioSocketStub>> sockets;
+                for (uint8_t radio = 0; radio < 4; ++radio) {
+                    sockets.push_back(connectRadio(ports[radio], radio == target ? rejectedIP : allowedIPs[radio]));
+                    append(sockets.back(), frame(CMD_AUTH, {'t'}));
+                }
+                TCPServer::loop();
+                REQUIRE(!sockets[target]->open && sockets[target]->reads == 0 && sockets[target]->output.empty());
+                for (uint8_t radio = 0; radio < 4; ++radio) if (radio != target) {
+                    REQUIRE(TCPServer::isClientReady(radio));
+                    REQUIRE(sockets[radio]->output == frame(CMD_AUTH_OK));
+                    sockets[radio]->output.clear();
+                    requestRoute(sockets[radio], radio);
+                }
+                TCPServer::end();
+            }
         }
-        TCPServer::loop();
-        REQUIRE(!sockets[target]->open && sockets[target]->reads == 0 && sockets[target]->output.empty());
-        for (uint8_t radio = 0; radio < 4; ++radio) if (radio != target) {
-            REQUIRE(TCPServer::isClientReady(radio));
-            REQUIRE(sockets[radio]->output == frame(CMD_AUTH_OK));
-            sockets[radio]->output.clear();
-            requestRoute(sockets[radio], radio);
-        }
-        TCPServer::end();
     }
 }
 static void oneClientPerPort() {

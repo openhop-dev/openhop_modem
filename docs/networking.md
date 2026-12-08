@@ -9,19 +9,39 @@ For the separate binary radio interface and independent clients, see the
 
 On Wi-Fi / Ethernet boards the radio protocol on 5055 (plus board-declared secondary ports)
 and management HTTP on 80, where supported, refuse clients whose source address is outside
-RFC1918 (`10/8`, `172.16/12`, `192.168/16`), link-local (`169.254/16`)
-or loopback (`127/8`). The check runs at `accept()` time before any
+RFC1918 (`10/8`, `172.16/12`, `192.168/16`), link-local (`169.254/16`),
+loopback (`127/8`), or shared CGNAT (`100.64/10`, used by Tailscale).
+The check runs at `accept()` time before any
 frame parsing or auth. NAT port-forwards / Internet tunnels with a
 public source IP are dropped unconditionally — TCP closes the socket,
 OTA returns 403. Hard firmware policy; lifting it means editing
 `firmware/include/net_filter.h` and re-flashing.
 
 For remote access, the source address actually visible to the modem must fall
-inside one of those accepted ranges. A WireGuard overlay in `10/8`, or a subnet
-router using a LAN source address, can meet that policy. A direct Tailscale
-`100.64/10` source does not: the CGNAT range is not accepted by
-[net_filter.h](../firmware/include/net_filter.h). A route alone does not rewrite
-the source address or bypass admission.
+inside one of those accepted ranges. A WireGuard overlay in `10/8`, a subnet
+router using a LAN source address, or a preserved Tailscale `100.64/10` source
+can meet the policy in [net_filter.h](../firmware/include/net_filter.h).
+The network must still route traffic to the modem and provide a return path;
+accepting a source range does not install a VPN client or a route.
+
+Only `100.64.0.0` through `100.127.255.255` is allowed, not all of `100/8`.
+[RFC 6598](https://www.rfc-editor.org/rfc/rfc6598) reserves this block as shared
+address space: it is neither globally routable public space nor RFC1918 private
+space. Other `100.x` addresses can be public and remain blocked. CGNAT addresses
+are not exclusive to Tailscale and do not prove tailnet membership; the existing
+TCP token and HTTP authentication requirements remain unchanged.
+
+Source-IP admission host regressions (C++17 compiler required):
+
+```bash
+python3 firmware/tools/test_net_filter.py
+python3 firmware/tools/test_tcp_radio_sessions.py
+```
+
+These compile the production filter and TCP accept/auth/reply path at recording
+Arduino boundaries. They cover CGNAT endpoints, adjacent public addresses,
+existing allowances and every first-two-octet combination against an independent
+CIDR oracle. They do not establish physical VPN routing or device connectivity.
 
 ### DHCP classless static routes (option 121)
 
@@ -107,6 +127,15 @@ address (or the setup AP address), rather than retaining an obsolete lease.
 Static/DHCP selection, hostname, antenna selection and the saved/default-on
 Wi-Fi power-save policy are unchanged.
 
+Connection and reconnection attempts explicitly use all-channel scanning and
+signal-based candidate sorting. Unlike fast scan, which may stop at the first
+matching AP, this lets the driver compare matching candidates across channels.
+No BSSID, channel or minimum RSSI is pinned, and there is no periodic roaming
+while the station has a usable connection. Controller-side AP restrictions
+still require separate diagnosis. See the [AP-selection validation
+guide](wifi-ap-selection-validation.md) for host coverage and the pending
+Photon C6 hardware acceptance tests. (#96)
+
 Host regression checks (C++17 compiler required):
 
 ```bash
@@ -118,7 +147,8 @@ recording hardware stubs, plus the complete production portal handlers and
 extracted lifecycle functions. Portal admission tests deliberately use a wildcard
 listener and exercise AP, STA, IPv6, missing/stale address, and disabled AP cases
 on every route, checking rejected requests have no scan/configuration/RF effects.
-They cover deadlines/backoff and timer wrap, failures and station restarts,
+They cover scan/sort ordering before every connection attempt, no continuous
+roaming, deadlines/backoff and timer wrap, failures and station restarts,
 short event outages, address changes, AP setup/retry/teardown, and per-interface
 TCP authentication/parser cleanup. They do **not** simulate the ESP32 driver,
 prove RF/DHCP behavior or establish that a particular router/board's outage is

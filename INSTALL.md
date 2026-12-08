@@ -301,17 +301,18 @@ password, and choose **Save & Restart**. You can also configure Wi-Fi and the TC
 token from the device web UI after it joins the LAN.
 
 > **Security note — network TCP token:** fresh firmware defaults to an empty
-> TCP token, so port 5055 is open to anyone on the same LAN segment until
-> you set one. The firmware still filters non-RFC1918/link-local/loopback
-> source addresses, but on a shared LAN an empty token is only safe on an
-> isolated network. On web-enabled firmware, including the RAK4631 W5100S
+> TCP token, so port 5055 is open to any admitted LAN/VPN source until you set
+> one. The firmware's [source-IP allowlist](docs/networking.md) also accepts
+> shared CGNAT `100.64.0.0/10`, used by Tailscale, but not all `100.x` addresses.
+> An allowed source address is not authentication; use an empty token only on
+> an isolated, trusted network. On web-enabled firmware, including the RAK4631 W5100S
 > Ethernet target, set/change the TCP token from the authenticated device web
 > UI. RAK JSON responses expose only whether a token is set, never its value.
 
 The modem protocol listens on TCP port `5055`. Fresh firmware defaults to an
 empty token, which permits any client on the local LAN. Set a token before using
-the modem on an untrusted or shared network. The firmware rejects non-LAN
-source addresses, but that is not a substitute for local authentication.
+the modem on an untrusted or shared network. The firmware rejects sources outside
+the LAN/VPN allowlist, but that is not a substitute for authentication.
 
 Wired targets use DHCP unless their board configuration says otherwise. The
 RAK4631/W5100S target has no mDNS; find its address in the DHCP lease table,

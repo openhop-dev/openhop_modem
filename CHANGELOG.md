@@ -48,6 +48,13 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
 
 ### Fixed
 
+- ESP32 Wi-Fi connection and reconnection attempts now scan all channels and
+  rank matching AP candidates by signal instead of stopping at the first match.
+  Existing retry bounds and antenna, power-save and static-IP settings are
+  preserved; this does not add continuous roaming. (#96)
+- TCP and HTTP source-IP admission now accepts shared CGNAT `100.64.0.0/10`,
+  used by Tailscale, while keeping adjacent public ranges blocked and existing
+  authentication unchanged. Routing and a return path are still required.
 - Premature TX/CAD completion from invalid IRQ data. Completion now requires
   checked original transactions, valid status/LoRa IRQ data and the owning DIO,
   with bounded deadlines/recovery while preserving valid RX status.

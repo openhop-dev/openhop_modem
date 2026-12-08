@@ -279,7 +279,13 @@ static void attemptSTA() {
     // Default station netif remains DHCP; static configuration is reapplied
     // after every station recreation. Antenna and sleep policy are unchanged.
     if (ok) ok = WiFi.disconnect(false, false);
-    if (ok) ok = WiFi.begin(cfg.ssid.c_str(), cfg.password.c_str()) != WL_CONNECT_FAILED;
+    if (ok) {
+        // FAST_SCAN stops at the first matching AP; signal sorting only compares
+        // all candidates with ALL_CHANNEL_SCAN. Reapply before every attempt.
+        WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+        WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+        ok = WiFi.begin(cfg.ssid.c_str(), cfg.password.c_str()) != WL_CONNECT_FAILED;
+    }
     Serial.printf("[WiFi] STA attempt %s (%s), deadline=30s failures=%u\n",
                   ok ? "started" : "API failed", cfg.useStaticIP ? "static" : "DHCP", failures);
     currentMode = apActive ? Mode::AP_CONFIG : Mode::STA_CONNECTING;

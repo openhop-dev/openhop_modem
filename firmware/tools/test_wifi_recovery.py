@@ -155,7 +155,9 @@ int main(int argc,char** argv){
                 result = subprocess.run([str(binary), case], text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-for name in ['nonblocking_boot', 'startup_fallback_retry', 'no_config_ap',
+for name in ['scan_policy_initial', 'scan_policy_startup_retry', 'scan_policy_runtime_reconnect',
+             'scan_policy_station_restart', 'scan_policy_failed_begin', 'scan_policy_connected_idle',
+             'nonblocking_boot', 'startup_fallback_retry', 'no_config_ap',
              'outage_retry', 'auth_failure', 'lost_ip', 'ip_refresh',
              'short_outage', 'backoff_wrap', 'persistent_restart',
              'api_failures', 'portal_teardown', 'tcp_cleanup', 'ethernet_preserved', 'ap_start_failure', 'lost_ip_stale_status', 'socket_address_loss', 'ap_stop_failure', 'retry_cap', 'renewal_preserved', 'new_client_auth', 'static_policy']:
