@@ -61,6 +61,7 @@ inline const BoardConfig BOARD = {
     .tcxo_voltage  = 1.8f,
     .sx126x_current_limit_ma = 140,
     .sx126x_rx_boosted_gain = true,
+    .sx126x_register_patch = true,
 
     .has_lora_radio = true,
     .has_wifi       = false,

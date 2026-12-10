@@ -48,6 +48,8 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
 
 ### Fixed
 
+- Enabled the existing SX126x `0x08B5` register workaround for normal
+  EtherMesh-1W builds to fix the verified RSSI-state behavior.
 - ESP32 Wi-Fi connection and reconnection attempts now scan all channels and
   rank matching AP candidates by signal instead of stopping at the first match.
   Existing retry bounds and antenna, power-save and static-IP settings are
