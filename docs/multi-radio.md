@@ -28,7 +28,7 @@ for assigning Duo's endpoints to different applications and the adapter contract
 
 `firmware/include/board_config.h` supplies `RadioDescriptor` and trailing optional
 `radios` / `radio_count` members. A descriptor contains label, immutable hardware
-policy, fixed TCP port and SPI-bus selection. Array index is the permanent owner
+policy, default TCP port and SPI-bus selection. Array index is the permanent owner
 ID. Existing boards without an explicit array adapt to one primary owner and
 retain their configurable TCP port and old hardware policy.
 
@@ -79,12 +79,38 @@ GPIO/SPI/chip/IRQ/RX/TX/CAD/maintenance initialization and cannot be revived by 
 commands. Device queries and shared management remain usable. Software disable
 does **not** cut electrical power to the module.
 
+### Configurable TCP ports
+
+On supported ESP32 multi-radio carriers, **Network → Radio TCP ports** has one
+editable value per declared radio and a separate **Save TCP ports & Reboot**
+action. Descriptor ports are defaults: Duo starts at 5055/5056, but each can be
+changed independently. Values must be unique across all slots, including disabled
+slots, from 1 through 65535 except management HTTP port 80. The entire tuple is
+checked before a single version/count/length-checked NVS blob is written to
+`oh-radios`, key `ports`, and read back. It does not alter `enabled`, credentials,
+IP settings or RF configuration.
+
+Saving does not rebind running listeners. A successful response identifies the
+pending tuple, then reboots; normal startup loads the complete valid bank before
+listener construction. Missing/invalid or different-count records
+fall back to declared defaults without writing NVS. Same-count updates preserve
+slot-order assignments. A failed readback is not acknowledged or rebooted; it
+can follow a physical write, so do not assume the old stored record survived.
+
+Changing ports disconnects the existing TCP sessions. Update each consuming
+application to its selected port; HTTP management remains on 80. Legacy
+single-radio boards retain their scalar port configuration. The old multi-radio
+scalar API/provisioning field is an effective RF1 alias, not a tuple writer; use
+[`/api/tcp-ports`](../API.md) for the complete bank. Wi-Fi setup reset continues
+to clear its existing network namespace, not the independent port/enable records.
+
 ## Transport and ownership
 
-Use the same modem IP with each declared port in separate host connections.
+Use the same modem IP with each configured port in separate host connections.
 openHop Core's `TCPLoRaRadio` is one compatible client, not a requirement for
-other applications. For example a four-radio carrier may declare 5055,5056,5057,5058;
-these are board choices, not a request to expose four radios on an existing PCB.
+other applications. For example a four-radio carrier may default to 5055,5056,5057,5058;
+the operator may change these ports without changing radio IDs or exposing more
+physical radios on an existing PCB.
 
 Each TCP endpoint has one client, parser, independent authentication and exact
 connection generation. A configured token is shared by the device's listeners,
@@ -123,7 +149,7 @@ Dependencies, SPI speed, PHY and per-board PA/TCXO/gain/rail policy are unchange
 - Authenticated `GET /api/radios` returns every declared active-layout slot,
   including disabled or failed owners. `present` means declared radio capability,
   not physical module detection. `enabled`, `ready` and `tx_ready` are separate.
-- Each slot reports its own configuration, counters, client IP and fixed port.
+- Each slot reports its own configuration, counters, client IP and configured port.
   Multi-radio Home stays compact; detailed RF parameters/counters are on Stats.
 - On opted-in boards, Settings has one enable control per ID and **Save & Reboot**.
   `POST /api/radios` accepts an exact-length Boolean `enabled` array; `/radios`
@@ -132,8 +158,8 @@ Dependencies, SPI speed, PHY and per-board PA/TCXO/gain/rail policy are unchange
   authenticated readiness reads for the requested mask before returning Home.
   A failed return retains a manual link and never automatically repeats the save.
 - Legacy `radio`, `counters`, scalar port and primary projections remain primary
-  views, not sums across radios. Fixed multi-radio ports are read-only and
-  conflicting saves are rejected rather than persisted ineffectively.
+  views, not sums across radios. Use Network's separate TCP-port editor or
+  `/api/tcp-ports` for a complete per-radio bank; the legacy scalar is an RF1 view.
 - Intentionally all-disabled selection can validate a pending ESP32 app after
   the unchanged 120-second healthy management interval without binary traffic.
   Any enabled-radio and legacy-board configurations retain their valid host-frame
@@ -145,7 +171,7 @@ Duo declares two 915 MHz RAK13302/SX1262 modules on a Waveshare ESP32-P4-ETH car
 It is not the E22P EtherMesh-1W. RF1 is the normal single-populated-slot product
 configuration; RF2 is optional and off on first use.
 
-| Slot | Port | SDK bus | NSS | SCK | MOSI | MISO | RESET | ANT_SW | BUSY | DIO1 |
+| Slot | Default TCP port | SDK bus | NSS | SCK | MOSI | MISO | RESET | ANT_SW | BUSY | DIO1 |
 |---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | RF1 |5055| FSPI/SPI2 |20|21|22|23|26|27|32|33|
 | RF2 |5056| HSPI/SPI3 |15|18|17|16|14|19|6|5|

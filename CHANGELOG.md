@@ -15,9 +15,11 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
   readiness, IRQs, counters, RX recovery and cooperative TX/CAD/backoff service
   are independent per owner, keeping controls and peer radios responsive while
   a transmission is pending.
-- EtherMesh-Duo profiles for legacy and production ESP32-P4 silicon, with RF1 on
-  TCP 5055 and optional RF2 on TCP 5056. RF1-only is the normal first-use
-  population; enabling RF2 does not renumber endpoints.
+- EtherMesh-Duo profiles for legacy and production ESP32-P4 silicon, with RF1
+  defaulting to TCP 5055 and optional RF2 to TCP 5056. RF1-only is the normal
+  first-use population; enabling RF2 does not renumber radio IDs.
+- Editable per-radio TCP listener ports in Network settings, with checked
+  persistence, duplicate/reserved-port validation and apply-on-reboot behavior.
 - Board-opted-in persistent radio selection through Settings → Save & Reboot,
   including an explicit all-disabled management configuration. Disabled slots
   retain their IDs/ports and skip radio initialization/service; software disable
@@ -32,8 +34,8 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
   to the owning radio and connection generation. Disconnecting or replacing one
   client cannot move its pending work or replies to another radio/session.
 - The multi-radio Home page shows compact status, Stats contains per-radio RF
-  parameters/counters, and Settings exposes enable controls and fixed board
-  ports. Legacy API fields remain primary-radio views rather than aggregates.
+  parameters/counters, and Network exposes editable per-radio TCP ports.
+  Legacy API fields remain primary-radio views rather than aggregates.
 - Existing single-radio ESP32 and nRF52 targets use the same backend with one
   owner while preserving their board-specific hardware and transport policies.
   USB/UART stays primary-radio-only; the wire protocol is unchanged and host
@@ -48,8 +50,8 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
 
 ### Fixed
 
-- Multi-radio Network settings now list every board-assigned radio TCP port
-  as a labelled read-only value instead of a misleading primary-port input.
+- Network settings now persist the selected TCP port on single-radio ESP32
+  boards instead of leaving the prior scalar setting unchanged.
 - Enabled the existing SX126x `0x08B5` register workaround for normal
   EtherMesh-1W builds to fix the verified RSSI-state behavior.
 - ESP32 Wi-Fi connection and reconnection attempts now scan all channels and

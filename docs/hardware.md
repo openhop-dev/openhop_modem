@@ -28,7 +28,7 @@ Select the exact board with its `BOARD_*` definition in `firmware/platformio.ini
 | **BQ Voyage Station G3** | ESP32-S3 daughterboard | SX1262 + selectable PA/LNA | Wi-Fi |
 | **WaveShare ESP32-P4-Nano** | ESP32-P4 (RISC-V) + ESP32-C6 | E22 (off-board, optional) | **Ethernet *or* Wi-Fi** — runtime auto-select: cable plugged → Ethernet wins, no link → fall back to Wi-Fi via C6 SDIO bridge. Both at once is unstable with the radio attached, see [P4-Nano notes](#porting-to-another-esp32-p4-board) |
 | **MeshSmith EtherMesh-1W** | ESP32-P4 (RISC-V) | E22P/SX1262 class 1 W | **Ethernet** |
-| **MeshSmith EtherMesh-Duo** | ESP32-P4 (RISC-V) | Two RAK13302/SX1262 slots; RF1-only default, RF2 optional | **Ethernet**, one fixed TCP port per slot |
+| **MeshSmith EtherMesh-Duo** | ESP32-P4 (RISC-V) | Two RAK13302/SX1262 slots; RF1-only default, RF2 optional | **Ethernet**, one configurable TCP port per slot |
 | **Heltec T114** | nRF52840 | bare SX1262 + TFT 135×240 | **none** — USB-CDC + UART only |
 | **RAK4631 USB** | nRF52840 (RAK4631) | SX1262 in-module | **none** — USB-CDC only |
 | **RAK4631 WisMesh Ethernet** | nRF52840 (RAK4631) + RAK13800/W5100S | SX1262 in-module | **Ethernet** (W5100S) — TCP port 5055, USB-CDC fallback |

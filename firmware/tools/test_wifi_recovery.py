@@ -89,7 +89,7 @@ int main(){
         # The portal's network-admission fixture has a small BoardStub, while
         # test_radio_layout.py separately compiles the actual board/layout policy.
         layout_api = Path(self.tmp.name) / 'portal_layout_api.h'
-        layout_api.write_text('#pragma once\n#include <cstdint>\n#include <stddef.h>\nnamespace RadioLayout {\ninline bool fixedPorts(){return false;}\ninline uint16_t port(size_t,uint16_t configured=5055){return configured?configured:5055;}\ninline bool acceptsPrimaryPort(uint16_t value){return value!=0 && value!=80;}\n}\n')
+        layout_api.write_text('#pragma once\n#include <cstdint>\n#include <stddef.h>\nnamespace RadioLayout {\ninline size_t count(){return 1;}\ninline bool fixedPorts(){return false;}\ninline uint16_t port(size_t,uint16_t configured=5055){return configured?configured:5055;}\ninline bool acceptsPrimaryPort(uint16_t value){return value!=0 && value!=80;}\n}\n')
         portal.write_text((ROOT / 'src/config_portal.cpp').read_text().replace(
             '#include "rf_frontend.h"', '#include "' + str(rf_api) + '"').replace(
             '#include "radio_layout.h"', '#include "' + str(layout_api) + '"'))

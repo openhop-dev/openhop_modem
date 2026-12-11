@@ -63,6 +63,10 @@ software already supports the interface.
 | Same modem, TCP 5055 | RF1, permanent ID 0 | openHop Core |
 | Same modem, TCP 5056 | RF2, permanent ID 1 | A different compatible application |
 
+These are default/example ports. Network settings can save a different port per
+radio; update each application's endpoint accordingly. Changing ports does not
+change the permanent radio IDs.
+
 The applications may run on the same computer or different hosts. One application
 may also open both endpoints. Either way, there is **one controlling client per
 endpoint**, not a subscription/broadcast service for multiple TCP consumers of
@@ -175,7 +179,7 @@ peer. A successful TCP write only enqueues bytes; it is not TX completion either
 1. Confirm that the chosen physical slot is fitted, enabled, ready and available
    to this controller. Discover status through the management API if needed;
    do not assume the primary-only legacy status fields describe RF2.
-2. Connect to that slot's fixed port and send AUTH first when required. Keep
+2. Connect to that slot's configured port and send AUTH first when required. Keep
    token values out of logs; TCP framing/authentication does not provide TLS.
    Existing LAN source filtering still applies to non-openHop clients.
 3. Identify the firmware, read the current profile and probe needed capabilities.

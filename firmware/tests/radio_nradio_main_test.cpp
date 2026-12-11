@@ -39,6 +39,7 @@ static void clear(){for(auto& s:sockets)if(s)s->output.clear();Serial.tx.clear()
 static void send(size_t id,uint8_t cmd,const uint8_t* p=nullptr,uint16_t n=0){auto b=frame(cmd,p,n);sockets[id]->input.insert(sockets[id]->input.end(),b.begin(),b.end());pump();}
 static void auth(size_t id){const uint8_t token[]={'s','e','c','r','e','t'};send(id,CMD_AUTH,token,sizeof(token));assert(has(id,CMD_AUTH_OK));}
 static void exclusive(size_t id,uint8_t cmd){assert(has(id,cmd));for(size_t j=0;j<sockets.size();++j)if(j!=id)assert(sockets[j]->output.empty());}
+static unsigned expectedPort(size_t id){return NRADIO_COUNT==1?6200U:5055U+id;}
 static RuntimeStats::RadioSnapshot snapshot(size_t id){RuntimeStats::RadioSnapshot out;assert(RuntimeStats::captureRadio(id,out));return out;}
 int main(int argc,char** argv){
     assert(argc==2);std::cout.setf(std::ios::unitbuf);const std::string mode=argv[1];
@@ -55,8 +56,8 @@ int main(int argc,char** argv){
     assert(RadioLayout::valid() && RuntimeStats::radioCount()==NRADIO_COUNT);
     size_t enabled=0,ready=0;SPIClass* shared=nullptr;std::set<void(*)()> callbacks;
     for(size_t i=0;i<NRADIO_COUNT;++i){
-        assert(radioListeners[5055+i].listening);
-        const auto s=snapshot(i);assert(s.id==i && s.tcpPort==5055+i && s.enabled==bool(mask&(1U<<i)));
+        assert(radioListeners[expectedPort(i)].listening);
+        const auto s=snapshot(i);assert(s.id==i && s.tcpPort==expectedPort(i) && s.enabled==bool(mask&(1U<<i)));
         const auto& hw=*RadioLayout::at(i).hardware;
         if(!s.enabled){assert(!chips.count(hw.pin_lora_nss) && !s.ready && !s.txReady);}
         else {
@@ -66,7 +67,7 @@ int main(int argc,char** argv){
             if(s.ready){++ready;assert(radios[i]->action);callbacks.insert(radios[i]->action);}
         }
         assert(s.ready==(s.enabled && !(mode=="failed" && i==NRADIO_COUNT-1)));
-        sockets[i]=connectRadio(5055+i,IPAddress(192,168,1,10+i));
+        sockets[i]=connectRadio(expectedPort(i),IPAddress(192,168,1,10+i));
     }
     assert(chips.size()==enabled && callbacks.size()==ready);
     if(shared)assert(shared->begins==1 && shared->sck==5 && shared->miso==6 && shared->mosi==7);
@@ -105,12 +106,12 @@ int main(int argc,char** argv){
     if(target<NRADIO_COUNT){
         send(target,CMD_TX_REQUEST,payload,sizeof(payload));clockMs+=4501;pump();exclusive(target,CMD_ERROR);assert(!has(target,CMD_TX_DONE));clear();
         send(target,CMD_TX_REQUEST,payload,sizeof(payload));assert(snapshot(target).busy);
-        closeRadioSocket(sockets[target]);pump();sockets[target]=connectRadio(5055+target,IPAddress(192,168,1,90));pump();auth(target);clear();
+        closeRadioSocket(sockets[target]);pump();sockets[target]=connectRadio(expectedPort(target),IPAddress(192,168,1,90));pump();auth(target);clear();
         radios[target]->edge(RADIOLIB_SX126X_IRQ_TX_DONE);pump();
         for(size_t i=0;i<NRADIO_COUNT;++i)assert(!has(i,CMD_TX_DONE));
         send(target,CMD_PING);assert(has(target,CMD_PONG));clear();
     }
-    for(size_t i=0;i<NRADIO_COUNT;++i){const auto s=snapshot(i);assert(s.id==i && s.tcpPort==5055+i && s.enabled==bool(mask&(1U<<i)));}
+    for(size_t i=0;i<NRADIO_COUNT;++i){const auto s=snapshot(i);assert(s.id==i && s.tcpPort==expectedPort(i) && s.enabled==bool(mask&(1U<<i)));}
     std::cout<<"PASS full production non-Duo N="<<NRADIO_COUNT<<" mode="<<mode
              <<": activation/shared SPI, independent configs/auth, high ISR/RX/TX/CAD, deadlines/generations/disabled IDs\n";
 }

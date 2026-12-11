@@ -269,21 +269,24 @@ std::string renderRootPage(const Model& m) {
     if (m.capabilities.wifi) {
         body += "<div class='checkline'><input type='checkbox' id='wifi_ps' name='wifi_ps' value='1'" + std::string(m.config.wifiPowerSave ? " checked" : "") + "><label for='wifi_ps' title='Disable for lower latency, higher power draw'>Wi-Fi power save</label></div>";
     }
-    if (m.config.tcpPortReadOnly) {
-        body += "<p class='m'>Ports are assigned by the board and cannot be changed here.</p><div class='grid'>";
-        if (m.radios.empty()) {
-            body += "<div><label for='tcp-port-0'>TCP port</label><output id='tcp-port-0' class='chip'>" + number(m.config.tcpPort) + "</output></div>";
-        } else {
-            for (const auto& endpoint : m.radios) {
-                const std::string id = "tcp-port-" + number(endpoint.id);
-                body += "<div><label for='" + id + "'>" + htmlEscape(endpoint.label) + " TCP port</label><output id='" + id + "' class='chip'>" + number(endpoint.tcpPort) + "</output></div>";
-            }
-        }
-        body += "</div>";
-    } else {
+    if (!m.capabilities.tcpPortConfiguration && !m.config.tcpPortReadOnly) {
         body += "<label>openHop TCP port</label><input type='number' name='port' min='1' max='65535' value='" + number(m.config.tcpPort) + "'><p class='m'>Port 80 is reserved for this management server.</p>";
     }
-    body += "<button type='submit'>Save network settings</button></form></div></details>";
+    body += "<button type='submit'>Save network settings</button></form>";
+    if (m.capabilities.tcpPortConfiguration) {
+        body += "<h3>Radio TCP ports</h3><p class='m'>Set a different TCP listener port for each radio, including disabled slots. Saving restarts the modem. Update each controller to match any changed port; HTTP management stays on port 80.</p>";
+        if (m.tcpPorts.empty()) {
+            body += "<p class='m'>Radio port information is unavailable. Reload before changing TCP ports.</p>";
+        } else {
+            body += "<form method='POST' action='/tcp-ports' data-reboot-save='tcp-ports'><input type='hidden' name='ports_form' value='1'><div class='grid'>";
+            for (const auto& endpoint : m.tcpPorts) {
+                const std::string id = "tcp-port-" + number(endpoint.id);
+                body += "<div><label for='" + id + "'>" + htmlEscape(endpoint.label) + " TCP port</label><input id='" + id + "' name='port" + number(endpoint.id) + "' data-radio-port='" + number(endpoint.id) + "' type='number' min='1' max='65535' step='1' required value='" + number(endpoint.port) + "'></div>";
+            }
+            body += "</div><button type='submit'>Save TCP ports &amp; Reboot</button></form>";
+        }
+    }
+    body += "</div></details>";
     }
     if (m.capabilities.stationAgcControls && m.capabilities.writableManagement) {
         body += "<details open><summary>Station AGC Recovery</summary><div class='inside'>"
@@ -346,7 +349,7 @@ std::string renderRootPage(const Model& m) {
         body += "<form method='POST' action='/dfu/ble' onsubmit=\"return confirm('Enter Bluetooth DFU? Ethernet and port 5055 will disconnect until DFU completes or the device resets.');\"><button class='danger' type='submit'>Enter Bluetooth DFU</button></form><p class='m'>This action only enters DFU mode; it does not upload firmware over Ethernet.</p></div></details>";
     }
     if (m.capabilities.writableManagement) {
-        body += "<div id='save-status' class='summary' hidden></div><script>(()=>{for(const form of document.querySelectorAll('form[data-reboot-save]')){form.addEventListener('submit',async event=>{event.preventDefault();const fields=new FormData(form);let target=location.origin+'/';if(form.dataset.rebootSave==='network'&&fields.has('static')){const ip=String(fields.get('ip')||'').trim();if(ip)target=location.protocol+'//'+ip+'/';}const status=document.getElementById('save-status');status.hidden=false;status.textContent='Saving settings...';for(const button of form.querySelectorAll('button'))button.disabled=true;try{const response=await fetch(form.action,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(new FormData(form)),credentials:'same-origin'});const message=await response.text();if(!response.ok)throw new Error(message||('HTTP '+response.status));status.textContent='Settings saved. Modem is rebooting. Returning to the main page...';if(form.dataset.rebootSave==='radios'){const wanted=Array.from(form.querySelectorAll('input[type=checkbox]'),input=>({id:Number(input.name.slice(2)),enabled:fields.has(input.name)}));const deadline=Date.now()+90000;status.textContent='Settings saved. Waiting for the modem to restart...';await new Promise(resolve=>setTimeout(resolve,1500));while(Date.now()<deadline){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),2500);try{const check=await fetch('/api/radios',{credentials:'same-origin',cache:'no-store',signal:controller.signal});if(check.ok){const radios=await check.json();if(Array.isArray(radios)&&radios.length===wanted.length&&wanted.every(w=>radios.some(r=>r.id===w.id&&r.enabled===w.enabled))){location.replace(target);return;}}}catch(error){}finally{clearTimeout(timer);}await new Promise(resolve=>setTimeout(resolve,1500));}status.textContent='Settings were saved, but automatic reconnection timed out. ';const link=document.createElement('a');link.href=target;link.textContent='Open modem page';status.appendChild(link);for(const button of form.querySelectorAll('button'))button.disabled=false;}else{setTimeout(()=>location.replace(target),7000);}}catch(error){status.textContent='Save failed: '+error.message;for(const button of form.querySelectorAll('button'))button.disabled=false;}});}})();</script>";
+        body += "<div id='save-status' class='summary' hidden></div><script>(()=>{for(const form of document.querySelectorAll('form[data-reboot-save]')){form.addEventListener('submit',async event=>{event.preventDefault();const fields=new FormData(form);let target=location.origin+'/';if(form.dataset.rebootSave==='network'&&fields.has('static')){const ip=String(fields.get('ip')||'').trim();if(ip)target=location.protocol+'//'+ip+'/';}const status=document.getElementById('save-status');status.hidden=false;status.textContent='Saving settings...';for(const button of form.querySelectorAll('button'))button.disabled=true;try{const response=await fetch(form.action,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(new FormData(form)),credentials:'same-origin'});const message=await response.text();if(!response.ok)throw new Error(message||('HTTP '+response.status));status.textContent='Settings saved. Modem is rebooting. Returning to the main page...';if(form.dataset.rebootSave==='radios'||form.dataset.rebootSave==='tcp-ports'){const portSave=form.dataset.rebootSave==='tcp-ports';const wanted=portSave?Array.from(form.querySelectorAll('input[data-radio-port]'),input=>({id:Number(input.dataset.radioPort),tcp_port:Number(fields.get(input.name))})):Array.from(form.querySelectorAll('input[type=checkbox]'),input=>({id:Number(input.name.slice(2)),enabled:fields.has(input.name)}));const deadline=Date.now()+90000;status.textContent='Settings saved. Waiting for the modem to restart...';await new Promise(resolve=>setTimeout(resolve,1500));while(Date.now()<deadline){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),2500);try{const check=await fetch('/api/radios',{credentials:'same-origin',cache:'no-store',signal:controller.signal});if(check.ok){const radios=await check.json();if(Array.isArray(radios)&&radios.length===wanted.length&&wanted.every(w=>radios.some(r=>r.id===w.id&&(portSave?r.tcp_port===w.tcp_port:r.enabled===w.enabled)))){location.replace(target);return;}}}catch(error){}finally{clearTimeout(timer);}await new Promise(resolve=>setTimeout(resolve,1500));}status.textContent='Settings were saved, but automatic reconnection timed out. ';const link=document.createElement('a');link.href=target;link.textContent='Open modem page';status.appendChild(link);for(const button of form.querySelectorAll('button'))button.disabled=false;}else{setTimeout(()=>location.replace(target),7000);}}catch(error){status.textContent='Save failed: '+error.message;for(const button of form.querySelectorAll('button'))button.disabled=false;}});}})();</script>";
     }
     body += "</body></html>";
     return body;

@@ -87,7 +87,7 @@ static void handleRoot() {
     model.dns2 = cfg.dns2.toString().c_str();
     model.hostname = cfg.hostname.c_str();
     model.tcpPort = RadioLayout::port(0, cfg.tcpPort);
-    model.tcpPortReadOnly = RadioLayout::fixedPorts();
+    model.tcpPortReadOnly = RadioLayout::count() > 1;
     model.tcpToken = cfg.tcpToken.c_str();
 
     const std::string html = WebUiShared::renderSetupPage(model);
@@ -107,7 +107,7 @@ static void handleSave() {
         const long requestedPort = server->arg("port").toInt();
         if (requestedPort < 1 || requestedPort > 65535 ||
             !RadioLayout::acceptsPrimaryPort(static_cast<uint16_t>(requestedPort))) {
-            server->send(400, "text/plain", "TCP ports are assigned by this board's radio descriptors.\n");
+            server->send(400, "text/plain", "Change per-radio TCP ports in Network settings after setup.\n");
             return;
         }
     }

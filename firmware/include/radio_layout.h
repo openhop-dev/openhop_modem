@@ -82,11 +82,41 @@ private:
 inline const Plan& plan() { static const Plan value(BOARD); return value; }
 inline size_t count() { return plan().count(); }
 inline const RadioDescriptor& at(size_t index) { return plan().at(index); }
-inline uint16_t port(size_t index, uint16_t configuredPrimaryPort = 5055) {
-    return plan().port(index, configuredPrimaryPort);
+// Descriptor ports are first-use defaults, not hardware restrictions. The
+// complete checked override is installed only at boot; saving cannot rebind a
+// live controller. Keep this inline so existing header-only layout consumers
+// share the same bounded table without pulling in a storage backend.
+namespace detail {
+inline uint16_t configuredPorts[CAPACITY]{};
+inline size_t configuredPortCount = 0;
+}
+inline bool validTcpPorts(const uint16_t* ports, size_t count) {
+    if (!ports || !plan().valid() || count != plan().count() || count > CAPACITY) return false;
+    for (size_t i = 0; i < count; ++i) {
+        if (!ports[i] || ports[i] == 80) return false;
+        for (size_t j = 0; j < i; ++j) if (ports[j] == ports[i]) return false;
+    }
+    return true;
+}
+inline void clearConfiguredTcpPorts() { detail::configuredPortCount = 0; }
+inline bool configureTcpPorts(const uint16_t* ports, size_t count) {
+    if (!validTcpPorts(ports, count)) return false;
+    for (size_t i = 0; i < count; ++i) detail::configuredPorts[i] = ports[i];
+    detail::configuredPortCount = count;
+    return true;
+}
+inline uint16_t port(size_t index, uint16_t configuredPrimaryPort = 0) {
+    // A one-radio board keeps its existing scalar configuration authoritative.
+    if (index==0 && count()==1 && configuredPrimaryPort) return configuredPrimaryPort;
+    if (index < detail::configuredPortCount) return detail::configuredPorts[index];
+    return plan().port(index, configuredPrimaryPort ? configuredPrimaryPort : 5055);
 }
 inline bool fixedPorts() { return plan().fixedPorts(); }
-inline bool acceptsPrimaryPort(uint16_t requested) { return plan().acceptsPrimaryPort(requested); }
+// Compatibility for the old scalar network-config interface: changing a
+// multi-radio tuple uses the dedicated port-settings transaction instead.
+inline bool acceptsPrimaryPort(uint16_t requested) {
+    return requested != 0 && requested != 80 && (count()==1 || !fixedPorts() || requested == port(0));
+}
 inline bool valid() { return plan().valid(); }
 
 } // namespace RadioLayout

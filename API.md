@@ -289,9 +289,57 @@ Periodic maintenance is disabled by default because each attempt briefly
 interrupts listening. Set `agc_reset_interval_sec` to `4` to enable the
 recommended four-second recovery interval.
 
+### `GET /api/tcp-ports`
+
+On supported ESP32 multi-radio layouts, returns the **active** listener ports in
+permanent radio-ID order. For example:
+
+```json
+{"supported":true,"tcp_ports":[5055,5056]}
+```
+
+Single-radio/unsupported layouts return `supported:false` and an empty array;
+their existing scalar `tcp_port` settings remain authoritative. This GET does
+not read or activate pending saved values.
+
+### `POST /api/tcp-ports`
+
+Save a complete per-radio bank and reboot:
+
+```bash
+curl -u admin:YOUR_PASSWORD \
+  -H 'Content-Type: application/json' \
+  -d '{"tcp_ports":[6200,6317]}' \
+  http://192.0.2.42/api/tcp-ports
+```
+
+The object accepts only `tcp_ports`: exactly one integer per declared radio,
+including disabled slots, in permanent ID order. Every port must be unique,
+from 1 to 65535, and not management HTTP port 80. Boolean/string/fractional,
+missing/extra/unknown-field, duplicate or out-of-range values return 400 before
+persistence. Unsupported layouts return 400; authentication/admission is the
+same as the other management endpoints.
+
+The bank is persisted separately from network/auth settings and radio enablement,
+then read back before success. A successful reply echoes the **pending** values:
+
+```json
+{"status":"saved","rebooting":true,"tcp_ports":[6200,6317]}
+```
+
+Running listeners are unchanged until restart; after boot, `/api/radios`, status
+queries and this GET report the applied values. Update each consuming client's
+port after changing it. HTTP remains on port 80. A write/readback failure returns
+500 with no requested reboot; active ports stay unchanged, but a post-write
+verification failure does not prove the prior on-flash record was retained.
+The WebUI's separate `/tcp-ports` form uses this same checked writer.
+
 ### `GET /api/config`
 
-Returns the saved editable configuration.
+Returns saved editable configuration. On a multi-radio board, scalar `tcp_port`
+is an **active RF1 view**, not a writer for the full bank. Use `/api/tcp-ports`
+for per-radio port changes; submitting an unchanged scalar alias is compatible,
+but a changed multi-radio scalar is rejected with endpoint guidance.
 
 Station G3 example:
 

@@ -26,6 +26,7 @@ struct Capabilities {
     bool bleDfu = false;
     bool boardTemperature = false;
     bool boardFan = false;
+    bool tcpPortConfiguration = false;
 };
 
 struct NetworkModel {
@@ -175,6 +176,13 @@ struct Model {
         CountersModel counters;
     };
     std::vector<RadioEndpointModel> radios;
+    struct TcpPortModel {
+        uint8_t id;
+        std::string label;
+        uint16_t port;
+    };
+    // Declared endpoints remain editable even when runtime snapshots are absent.
+    std::vector<TcpPortModel> tcpPorts;
 };
 
 using RadioEndpointModel = Model::RadioEndpointModel;

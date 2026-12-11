@@ -7,7 +7,8 @@ For the separate binary radio interface and independent clients, see the
 
 ## Network exposure: LAN-only by design
 
-On Wi-Fi / Ethernet boards the radio protocol on 5055 (plus board-declared secondary ports)
+On Wi-Fi / Ethernet boards the radio protocol on configured TCP ports
+(default primary 5055, with per-radio defaults on multi-radio carriers)
 and management HTTP on 80, where supported, refuse clients whose source address is outside
 RFC1918 (`10/8`, `172.16/12`, `192.168/16`), link-local (`169.254/16`),
 loopback (`127/8`), or shared CGNAT (`100.64/10`, used by Tailscale).

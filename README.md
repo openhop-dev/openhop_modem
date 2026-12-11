@@ -91,7 +91,7 @@ fitted module and board limits rather than treating a 1 W label as a chip settin
 | Interface | Purpose |
 |---|---|
 | USB serial | Binary modem protocol for the primary radio. |
-| TCP 5055 | Modem protocol for openHop Repeater, [not a MeshCore companion connection](#meshcore-companion-compatibility). |
+| TCP (default 5055) | Modem protocol for openHop Repeater, [not a MeshCore companion connection](#meshcore-companion-compatibility). |
 | HTTP port 80 | Authenticated WebUI and management API where supported. |
 
 Fresh Wi-Fi boards expose `openHop-Modem-XXXX` for setup at
