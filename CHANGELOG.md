@@ -48,6 +48,8 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
 
 ### Fixed
 
+- Multi-radio Network settings now list every board-assigned radio TCP port
+  as a labelled read-only value instead of a misleading primary-port input.
 - Enabled the existing SX126x `0x08B5` register workaround for normal
   EtherMesh-1W builds to fix the verified RSSI-state behavior.
 - ESP32 Wi-Fi connection and reconnection attempts now scan all channels and

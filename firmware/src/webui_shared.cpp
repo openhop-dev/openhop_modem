@@ -269,9 +269,21 @@ std::string renderRootPage(const Model& m) {
     if (m.capabilities.wifi) {
         body += "<div class='checkline'><input type='checkbox' id='wifi_ps' name='wifi_ps' value='1'" + std::string(m.config.wifiPowerSave ? " checked" : "") + "><label for='wifi_ps' title='Disable for lower latency, higher power draw'>Wi-Fi power save</label></div>";
     }
-    body += "<label>openHop TCP port</label><input type='number' name='port' min='1' max='65535' value='" + number(m.config.tcpPort) + "'";
-    if (m.config.tcpPortReadOnly) body += " readonly";
-    body += "><p class='m'>" + std::string(m.config.tcpPortReadOnly ? "Ports are assigned by the board; see Radio endpoints." : "Port 80 is reserved for this management server.") + "</p><button type='submit'>Save network settings</button></form></div></details>";
+    if (m.config.tcpPortReadOnly) {
+        body += "<p class='m'>Ports are assigned by the board and cannot be changed here.</p><div class='grid'>";
+        if (m.radios.empty()) {
+            body += "<div><label for='tcp-port-0'>TCP port</label><output id='tcp-port-0' class='chip'>" + number(m.config.tcpPort) + "</output></div>";
+        } else {
+            for (const auto& endpoint : m.radios) {
+                const std::string id = "tcp-port-" + number(endpoint.id);
+                body += "<div><label for='" + id + "'>" + htmlEscape(endpoint.label) + " TCP port</label><output id='" + id + "' class='chip'>" + number(endpoint.tcpPort) + "</output></div>";
+            }
+        }
+        body += "</div>";
+    } else {
+        body += "<label>openHop TCP port</label><input type='number' name='port' min='1' max='65535' value='" + number(m.config.tcpPort) + "'><p class='m'>Port 80 is reserved for this management server.</p>";
+    }
+    body += "<button type='submit'>Save network settings</button></form></div></details>";
     }
     if (m.capabilities.stationAgcControls && m.capabilities.writableManagement) {
         body += "<details open><summary>Station AGC Recovery</summary><div class='inside'>"
