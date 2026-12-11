@@ -15,7 +15,7 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
   readiness, IRQs, counters, RX recovery and cooperative TX/CAD/backoff service
   are independent per owner, keeping controls and peer radios responsive while
   a transmission is pending.
-- EtherMesh-Duo profiles for legacy and production ESP32-P4 silicon, with RF1
+- EtherMesh-Duo profile for production ESP32-P4 silicon only, with RF1
   defaulting to TCP 5055 and optional RF2 to TCP 5056. RF1-only is the normal
   first-use population; enabling RF2 does not renumber radio IDs.
 - Editable per-radio TCP listener ports in Network settings, with checked

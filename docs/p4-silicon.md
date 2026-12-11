@@ -19,8 +19,12 @@ v3.2. ECO/ROM banner names are not a substitute for reading the chip revision.
 | Waveshare ESP32-P4-Nano | `esp32_p4_nano_v3` | `esp32p4` | 301–399 (v3.1–v3.99) | 400 MHz | 55.03.311 / 3.3.11 / 5.5.5 |
 | MeshSmith EtherMesh-1W | `ethermesh_1w` | `esp32p4_es` | 1–199 (v0.1–v1.99) | 360 MHz | 55.03.38-1 / 3.3.8 / 5.5.4 |
 | MeshSmith EtherMesh-1W | `ethermesh_1w_v3` | `esp32p4` | 301–399 (v3.1–v3.99) | 400 MHz | 55.03.311 / 3.3.11 / 5.5.5 |
-| MeshSmith EtherMesh-Duo | `ethermesh_duo` | `esp32p4_es` | 1–199 (v0.1–v1.99) | 360 MHz | 55.03.38-1 / 3.3.8 / 5.5.4 |
 | MeshSmith EtherMesh-Duo | `ethermesh_duo_v3` | `esp32p4` | 301–399 (v3.1–v3.99) | 400 MHz | 55.03.311 / 3.3.11 / 5.5.5 |
+
+EtherMesh-Duo hardware is production-P4 only; no legacy Duo target or release
+bundle is supported. Within the EtherMesh range, only EtherMesh-1W has separate
+legacy and production builds. The existing Waveshare P4-Nano profiles are a
+separate board's support matrix.
 
 The stock Arduino SDKs do **not** include literal v3.0 in their production
 profile. Do not round `301` down to `300`, accept v2.x as "pre-v3", widen
@@ -35,9 +39,11 @@ checks. This does not qualify P4-Nano, every revision in the SDK ranges, full
 factory recovery or the other board/profile combinations. See the
 [multi-radio validation scope](multi-radio.md#validation-boundaries).
 
-The `_v3` environments inherit their physical board's application macro, GPIO,
-Ethernet, radio/RF-front-end, serial, display and partition policies. Only the
-platform pin, SDK chip selector and CPU clock differ. Both families keep:
+For boards with both silicon families, `_v3` siblings preserve the physical
+board's application macro, GPIO, Ethernet, radio/RF-front-end, serial, display
+and partition policies; only the platform pin, SDK chip selector and CPU clock
+differ. Duo has only its production target and its own application macro.
+All supported profiles keep:
 
 - MCU and Arduino pin variant `esp32p4`;
 - 16 MiB flash, `default_16MB.csv`, QIO flash at 80 MHz;
@@ -87,12 +93,11 @@ pio run -d firmware -e esp32_p4_nano
 pio run -d firmware -e esp32_p4_nano_v3
 pio run -d firmware -e ethermesh_1w
 pio run -d firmware -e ethermesh_1w_v3
-pio run -d firmware -e ethermesh_duo
 pio run -d firmware -e ethermesh_duo_v3
 
 # Generate complete candidates outside tracked firmware directories.
 python3 firmware/tools/build_firmware_assets.py \
-  --variant esp32_p4_nano,esp32_p4_nano_v3,ethermesh_1w,ethermesh_1w_v3,ethermesh_duo,ethermesh_duo_v3 \
+  --variant esp32_p4_nano,esp32_p4_nano_v3,ethermesh_1w,ethermesh_1w_v3,ethermesh_duo_v3 \
   --output-dir "$HOME/firmware-candidates/p4"
 ```
 
@@ -105,8 +110,9 @@ project configuration checksum changes. Never edit build configuration or repair
 packages underneath another build. Each environment retains separate outputs,
 but they still share that project-wide cleanup boundary.
 
-A P4 board-header change selects both silicon profiles. Changes to the P4
-metadata helper/hook select all P4 environments in the matrix. Existing explicit legacy
+A paired P4 board-header change selects both silicon profiles; a Duo header
+change selects only `ethermesh_duo_v3`. Changes to the P4 metadata helper/hook
+select all supported P4 environments in the matrix. Existing explicit legacy
 environment names still select only that environment; `all` includes the new
 production environments. No feature-branch push build or release trigger is
 introduced by this work.

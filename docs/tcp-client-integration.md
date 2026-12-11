@@ -238,7 +238,7 @@ It did not certify an arbitrary third-party stack or overlapping dual TX. See
 | [tcp_server.cpp](../firmware/src/tcp_server.cpp) | Per-port client/authentication, bounded input/output and session lifetime |
 | [radio_runtime.cpp](../firmware/src/radio_runtime.cpp) | Opaque packet TX/RX, PHY configuration, readiness and RF completion |
 | [main.cpp](../firmware/src/main.cpp) | Dispatch/reply/event routing and shared device commands |
-| [ethermesh_duo.h](../firmware/include/boards/ethermesh_duo.h) | Permanent RF1/RF2 ports, IDs and first-use selection |
+| [ethermesh_duo.h](../firmware/include/boards/ethermesh_duo.h) | Permanent RF1/RF2 IDs, default TCP ports and first-use selection |
 
 This source map and integration checklist are also the handoff for agents
 adapting another host application. Keep that adapter in the consuming project;

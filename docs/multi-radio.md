@@ -189,8 +189,9 @@ host configuration grants TX authority; recovery/resume cannot turn a boot
 preset into authorization. Requested SX1262 drive is not measured PA output or
 EIRP; the external PA can produce approximately 30 dBm.
 
-Build `ethermesh_duo_v3` for supported production P4 silicon 301..399, or
-`ethermesh_duo` for the retained legacy SDK family. Builds from the v1.4.5 source
+Build `ethermesh_duo_v3` for supported production P4 silicon 301..399.
+EtherMesh-Duo has no legacy-P4 hardware or build; only EtherMesh-1W offers both
+silicon families within the EtherMesh range. Builds from the v1.4.5 source
 report `v1.4.5-ethermesh_duo`; a source version bump does not regenerate existing
 prebuilt assets. See
 [P4 silicon profiles](p4-silicon.md). Source profiles do not mean that matching

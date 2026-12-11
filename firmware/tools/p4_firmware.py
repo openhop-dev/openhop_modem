@@ -20,11 +20,19 @@ P4_PROFILES = {
         "min_revision": minimum,
         "max_revision": maximum,
     }
-    for board in ("esp32_p4_nano", "ethermesh_1w", "ethermesh_duo")
+    for board in ("esp32_p4_nano", "ethermesh_1w")
     for environment, profile, variant, minimum, maximum in (
         (board, "pre_v3", "esp32p4_es", 1, 199),
         (board + "_v3", "v3", "esp32p4", 301, 399),
     )
+}
+# Duo hardware is production-P4 only; do not synthesize a legacy SDK profile.
+P4_PROFILES["ethermesh_duo_v3"] = {
+    "board_id": "ethermesh_duo",
+    "profile": "v3",
+    "chip_variant": "esp32p4",
+    "min_revision": 301,
+    "max_revision": 399,
 }
 def p4_profile(environment: str) -> dict:
     """Return the metadata policy for a declared P4 build environment."""
