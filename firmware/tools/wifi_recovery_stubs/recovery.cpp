@@ -11,16 +11,59 @@ void noteTransportFrameError(uint8_t){}
 #define CHECK(x) do{if(!(x)){std::cerr<<__LINE__<<": " #x "\n";return 1;}}while(0)
 void tick(uint32_t n){clockMs+=n;WifiManager::loop();}
 void connected(){WiFi.statusValue=WL_CONNECTED;WiFi.event(ARDUINO_EVENT_WIFI_STA_GOT_IP);WifiManager::loop();}
+int checkSelectionPolicy(unsigned expectedAttempts){
+ CHECK(WiFi.attempts.size()==expectedAttempts);
+ for(size_t i=0;i<WiFi.attempts.size();++i){
+  const auto& attempt=WiFi.attempts[i];
+  CHECK(attempt.scanMethod==WIFI_ALL_CHANNEL_SCAN);
+  CHECK(attempt.sortMethod==WIFI_CONNECT_AP_BY_SIGNAL);
+  // Snapshot at begin: both setters must run before every attempt, not once
+  // during boot or after begin has already handed the old policy to the SDK.
+  CHECK(attempt.scanSettings==i+1);
+  CHECK(attempt.sortSettings==i+1);
+ }
+ return 0;
+}
 int main(int argc,char** argv){
  if(argc!=2)return 2;
  std::string t=argv[1];
  if(t=="no_config_ap")savedNetwork=false;
  if(t=="backoff_wrap")clockMs=0xfffff000;
  if(t=="ap_start_failure"){savedNetwork=false;WiFi.failAP=true;}
+ if(t=="scan_policy_failed_begin")WiFi.failBegin=true;
  auto start=clockMs;WifiManager::begin();
- if(t=="nonblocking_boot"){CHECK(clockMs==start);CHECK(WiFi.begins==1);CHECK(WiFi.sleep);CHECK(!WiFi.autoReconnect);}
+ if(t=="scan_policy_initial"){CHECK(checkSelectionPolicy(1)==0);}
+ else if(t=="scan_policy_startup_retry"){
+  tick(30000);CHECK(ConfigPortal::isActive());
+  tick(4999);CHECK(WiFi.begins==1);tick(1);
+  CHECK(WiFi.modeValue==WIFI_AP_STA);CHECK(checkSelectionPolicy(2)==0);
+ }
+ else if(t=="scan_policy_runtime_reconnect"){
+  connected();WiFi.statusValue=WL_DISCONNECTED;
+  WiFi.event(ARDUINO_EVENT_WIFI_STA_DISCONNECTED,202);tick(1);
+  tick(30000);CHECK(WiFi.begins==1);tick(5000);
+  CHECK(!ConfigPortal::isActive());CHECK(checkSelectionPolicy(2)==0);
+ }
+ else if(t=="scan_policy_station_restart"){
+  tick(30000);tick(5000);tick(30000);tick(10000);tick(30000);tick(20000);
+  CHECK(WiFi.stationStops==1);CHECK(WiFi.begins==3);
+  tick(249);CHECK(WiFi.begins==3);tick(1);
+  CHECK(ConfigPortal::isActive());CHECK(checkSelectionPolicy(4)==0);
+ }
+ else if(t=="scan_policy_failed_begin"){
+  CHECK(checkSelectionPolicy(1)==0);tick(30000);tick(5000);
+  CHECK(checkSelectionPolicy(2)==0);WiFi.failBegin=false;
+  tick(30000);tick(10000);CHECK(checkSelectionPolicy(3)==0);
+  connected();CHECK(WifiManager::isSTAConnected());
+ }
+ else if(t=="scan_policy_connected_idle"){
+  connected();for(int i=0;i<100;i++)tick(60000);
+  CHECK(WifiManager::isSTAConnected());CHECK(checkSelectionPolicy(1)==0);
+  CHECK(WiFi.scans==0); // No continuous comparison or proactive roaming.
+ }
+ else if(t=="nonblocking_boot"){CHECK(clockMs==start);CHECK(WiFi.begins==1);CHECK(WiFi.sleep);CHECK(!WiFi.autoReconnect);}
  else if(t=="ap_start_failure"){CHECK(!ConfigPortal::isActive());WiFi.failAP=false;tick(5000);CHECK(ConfigPortal::isActive());CHECK(WiFi.begins==0);}
- else if(t=="no_config_ap"){for(int i=0;i<50;i++)tick(30000);CHECK(WiFi.begins==0);CHECK(ConfigPortal::isActive());}
+ else if(t=="no_config_ap"){for(int i=0;i<50;i++)tick(30000);CHECK(WiFi.begins==0);CHECK(WiFi.attempts.empty());CHECK(WiFi.scanSettings==0 && WiFi.sortSettings==0);CHECK(ConfigPortal::isActive());}
  else if(t=="startup_fallback_retry" || t=="backoff_wrap"){
  tick(30000);CHECK(ConfigPortal::isActive());int b=WiFi.begins;tick(4999);CHECK(WiFi.begins==b);tick(1);CHECK(WiFi.begins>b);CHECK(ConfigPortal::isActive());}
  else if(t=="ap_stop_failure"){tick(30000);WiFi.failAPStop=true;connected();int calls=WiFi.apStops;CHECK(ConfigPortal::isActive());for(int i=0;i<100;i++){tick(1);}CHECK(WiFi.apStops==calls);WiFi.failAPStop=false;tick(5000);CHECK(!ConfigPortal::isActive());CHECK(WifiManager::isSTAConnected());}

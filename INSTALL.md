@@ -23,15 +23,17 @@ your board:
 | RAK3112 WisMesh | `rak3112_wismesh` | `rak3112-<mac3>.local` | Wi-Fi |
 | B&Q Consulting Station G2 | `station_g2` | `station-g2-<mac3>.local` | Wi-Fi |
 | BQ Voyage Station G3 | `station_g3` | `station-g3-<mac3>.local` | Wi-Fi |
-| WaveShare ESP32-P4-Nano (+ off-board E22) | `esp32_p4_nano` (legacy), `esp32_p4_nano_v3` (v3.1/v3.2) | `p4nano-<mac3>.local` | **Ethernet or Wi-Fi** (runtime auto-select; cable plugged → ETH, no link → WiFi fallback. Both at once is unstable with radio active — see README "Porting to another ESP32-P4 board") |
-| MeshSmith EtherMesh-1W | `ethermesh_1w` (legacy), `ethermesh_1w_v3` (v3.1/v3.2) | `ethermesh-1w-<mac3>.local` | **Ethernet** |
+| WaveShare ESP32-P4-Nano (+ off-board E22) | `esp32_p4_nano` (v0.1–v1.99), `esp32_p4_nano_v3` (v3.1–v3.99) | `p4nano-<mac3>.local` | **Ethernet or Wi-Fi** (runtime auto-select; cable plugged → ETH, no link → WiFi fallback. Both at once is unstable with radio active — see [P4 carrier notes](docs/hardware.md#porting-to-another-esp32-p4-board)) |
+| MeshSmith EtherMesh-1W | `ethermesh_1w` (v0.1–v1.99), `ethermesh_1w_v3` (v3.1–v3.99) | `ethermesh-1w-<mac3>.local` | **Ethernet** |
+| MeshSmith EtherMesh-Duo | `ethermesh_duo` (P4 v3.1–v3.99) | `ethermesh-duo-<mac3>.local` | **Ethernet**, default RF1 TCP5055 / RF2 TCP5056 |
 | Heltec T114 | `heltec_t114` | n/a | none — USB-CDC + UART only |
 | RAK4631 USB | `rak4631_usb` | n/a | none — USB-CDC only |
 | RAK4631 WisMesh Ethernet Gateway | `rak4631_wismesh_eth` | n/a (use DHCP lease/IP) | **Ethernet** (W5100S, TCP 5055 + WebUI/API 80) — no mDNS; WebUI OTA disabled; Bluetooth DFU OTA supported |
 | Seeed XIAO nRF52840 + Wio-SX1262 | `xiao_nrf52_wio` | n/a | none — USB-CDC only |
 | RAKwireless RAK3401 (RAK13302 1 W front end) | `rak3401` | n/a | none — USB-CDC only |
 
-The `esp32_p4_nano`, `ethermesh_1w`, `station_g2`, `station_g3`, and `photon_1w_xiao_esp32c6` envs use the
+The P4 board environments and the `station_g2`, `station_g3`, and
+`photon_1w_xiao_esp32c6` environments use the
 [pioarduino fork](https://github.com/pioarduino/platform-espressif32)
 (pinned in `platformio.ini`) for the Arduino-ESP32 3.x / ESP-IDF 5.x
 toolchain; first build will fetch the platform package once.
@@ -42,8 +44,26 @@ siblings use Arduino 3.3.11 / IDF 5.5.5 and matching production bootloaders
 (compiled range 301–399); literal v3.0 is not supported by these stock SDKs.
 Do not reuse a legacy bundle or app-only update across silicon families. See
 [P4 silicon profiles](docs/p4-silicon.md) for exact settings, metadata, manual
-recovery and the still-pending flasher/hardware acceptance. Adding these source
+recovery, scoped hardware acceptance and the separate flasher handoff. Adding these source
 environments does not make them available in an existing published release.
+
+### Multi-radio carriers
+
+The same runtime serves existing single-radio boards and declared multi-radio
+carriers. Single-radio builds instantiate one owner; radio count does not select
+the MCU, board pins, RF frontend or P4 silicon family. EtherMesh-1W still needs
+its P4 image and Heltec V4.2 its own ESP32-S3 image.
+
+Duo starts with only RF1 enabled; an RF1-only assembly is normal.
+Enable a fitted optional RF2 through Settings → Radios → Save & Reboot. This
+does not cut module power. Configure separate host modem entries using the same
+IP and each slot's TCP port; USB/UART remains primary-radio-only. Other ESP32
+carriers can declare three or four radios without duplicating command handlers,
+but require their own verified wiring, power and RF-isolation policy.
+
+New source profiles do not imply published binaries or browser-flasher support.
+Match exact board and P4 silicon before installation. See
+[multi-radio architecture and qualification boundaries](docs/multi-radio.md).
 
 ### 1a. Browser flasher (recommended)
 
@@ -81,10 +101,10 @@ a generic hand-written multi-image command for a fresh P4 install.
 `<env>` is one of: `heltec_v3`, `heltec_v4`, `heltec_v42`, `heltec_v43`,
 `heltec_tracker_v2`, `ikoka_stick`, `xiao_wio_sx1262`, `photon_1w_xiao_esp32c6`,
 `lilygo_t3s3`, `lilygo_tbeam_s3_supreme`, `lilygo_tbeam_1w`, `rak3112_wismesh`, `esp32_p4_nano`,
-`ethermesh_1w`, `station_g2`, or `station_g3`.
+`ethermesh_1w`, `ethermesh_duo`, `station_g2`, or `station_g3`.
 
-P4 production-silicon builds additionally use `esp32_p4_nano_v3` and
-`ethermesh_1w_v3`. All P4 bundles add checksummed `firmware.json` compatibility
+P4 v3.1–v3.99 builds use `esp32_p4_nano_v3`, `ethermesh_1w_v3`, and
+`ethermesh_duo`. All P4 bundles add checksummed `firmware.json` compatibility
 metadata and `boot_app0.bin`; match both board and silicon revision before
 writing. Use esptool 5.3.0 or newer for v3.2 hardware. The complete factory image
 can overwrite configuration/NVS; an app-only update cannot replace an
@@ -237,9 +257,8 @@ policy, add `-DBOARD_MY_BOARD` to a new `[env:my_board]` block in
 `platformio.ini`, and a matching `#elif defined(BOARD_MY_BOARD)` arm in
 `board_config.h`. ESP32-P4 carriers have a few quirks (boot strap on
 GPIO35, RMII / Wi-Fi / radio interaction, LDO domain on high GPIOs)
-covered in the README's
-[Porting to another ESP32-P4 board](README.md#porting-to-another-esp32-p4-board)
-section.
+covered in the
+[ESP32-P4 carrier notes](docs/hardware.md#porting-to-another-esp32-p4-board).
 
 ## 2. Connect over USB (`modem_usb`)
 
@@ -269,23 +288,31 @@ earlier firmware descriptor.
 
 ## 3. Connect over Wi-Fi or Ethernet (`modem_tcp`)
 
+Modem TCP uses the openHop modem protocol, **not the MeshCore companion
+protocol**. The MeshCore app, Remote Terminal and MeshMonitor **cannot connect
+directly to the modem as a companion**. For companion access, first connect the
+modem to openHop Repeater using `modem_tcp` (or `modem_usb` for USB), then
+configure a **virtual companion** in Repeater. Point the client at Repeater's
+configured companion endpoint, not the modem TCP port.
+
 Fresh Wi-Fi firmware starts the open access point `openHop-Modem-XXXX`.
 Connect a phone or laptop, open `http://192.168.4.1`, select the LAN, enter its
 password, and choose **Save & Restart**. You can also configure Wi-Fi and the TCP
 token from the device web UI after it joins the LAN.
 
 > **Security note — network TCP token:** fresh firmware defaults to an empty
-> TCP token, so port 5055 is open to anyone on the same LAN segment until
-> you set one. The firmware still filters non-RFC1918/link-local/loopback
-> source addresses, but on a shared LAN an empty token is only safe on an
-> isolated network. On web-enabled firmware, including the RAK4631 W5100S
+> TCP token, so port 5055 is open to any admitted LAN/VPN source until you set
+> one. The firmware's [source-IP allowlist](docs/networking.md) also accepts
+> shared CGNAT `100.64.0.0/10`, used by Tailscale, but not all `100.x` addresses.
+> An allowed source address is not authentication; use an empty token only on
+> an isolated, trusted network. On web-enabled firmware, including the RAK4631 W5100S
 > Ethernet target, set/change the TCP token from the authenticated device web
 > UI. RAK JSON responses expose only whether a token is set, never its value.
 
 The modem protocol listens on TCP port `5055`. Fresh firmware defaults to an
 empty token, which permits any client on the local LAN. Set a token before using
-the modem on an untrusted or shared network. The firmware rejects non-LAN
-source addresses, but that is not a substitute for local authentication.
+the modem on an untrusted or shared network. The firmware rejects sources outside
+the LAN/VPN allowlist, but that is not a substitute for authentication.
 
 Wired targets use DHCP unless their board configuration says otherwise. The
 RAK4631/W5100S target has no mDNS; find its address in the DHCP lease table,

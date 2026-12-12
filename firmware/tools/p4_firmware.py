@@ -26,6 +26,18 @@ P4_PROFILES = {
         (board + "_v3", "v3", "esp32p4", 301, 399),
     )
 }
+# Duo uses ESP32-P4 v3.1-v3.99; its sole target needs no revision suffix.
+P4_PROFILES["ethermesh_duo"] = {
+    "board_id": "ethermesh_duo",
+    "profile": "v3",
+    "chip_variant": "esp32p4",
+    "min_revision": 301,
+    "max_revision": 399,
+}
+def p4_profile(environment: str) -> dict:
+    """Return the metadata policy for a declared P4 build environment."""
+    return dict(P4_PROFILES[environment])
+
 PART_OFFSETS = {
     "bootloader.bin": 0x2000,
     "partitions.bin": 0x8000,
@@ -37,7 +49,7 @@ PART_OFFSETS = {
 def capture_build_info(environment: str, platform: str, settings: dict,
                        framework: Path, libraries: Path, build_dir: Path) -> dict:
     """Record the resolved precompiled SDK while PlatformIO owns its packages."""
-    profile = P4_PROFILES[environment]
+    profile = p4_profile(environment)
     sdkconfig = libraries / profile["chip_variant"] / "sdkconfig"
     text = sdkconfig.read_text(encoding="utf-8")
     selected_config = dict(re.findall(
@@ -101,7 +113,7 @@ def part_metadata(path: Path, offset: int) -> dict:
 
 def write_p4_metadata(environment: str, build_dir: Path, dest: Path) -> Path:
     info = json.loads((build_dir / "p4-build.json").read_text(encoding="utf-8"))
-    profile = P4_PROFILES[environment]
+    profile = p4_profile(environment)
     if any(info[key] != expected for key, expected in (
         ("environment", environment), ("board_id", profile["board_id"]),
         ("chip_variant", profile["chip_variant"]),
@@ -175,7 +187,7 @@ def validate_p4_bundle(environment: str, directory: Path, metadata: dict | None 
         metadata = json.loads((directory / "firmware.json").read_text(encoding="utf-8"))
     if not isinstance(metadata, dict):
         raise ValueError("P4 metadata must be a JSON object")
-    profile = P4_PROFILES[environment]
+    profile = p4_profile(environment)
     if (metadata["schema_version"] != 1 or metadata["environment"] != environment
             or metadata["board_id"] != profile["board_id"]
             or metadata["chip_family"] != "ESP32-P4" or metadata["silicon"] != profile):
@@ -191,7 +203,7 @@ def validate_p4_bundle(environment: str, directory: Path, metadata: dict | None 
         raise ValueError("P4 application descriptor disagrees with the resolved SDK package")
     fixed_wdt_rom = (5, 5, 5) <= idf_version < (6, 0, 0) or idf_version >= (6, 0, 1)
     if profile["profile"] == "v3" and not fixed_wdt_rom:
-        raise ValueError("P4 production bundles require the AR2026-004 patched SDK")
+        raise ValueError("P4 v3.1-v3.99 bundles require the AR2026-004 patched SDK")
     if (int(config["CONFIG_ESP_REV_MIN_FULL"]) != profile["min_revision"]
             or int(config["CONFIG_ESP_REV_MAX_FULL"]) != profile["max_revision"]):
         raise ValueError("P4 SDK revision limits differ from the bundle contract")

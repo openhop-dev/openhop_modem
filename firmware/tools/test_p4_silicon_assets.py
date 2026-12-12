@@ -22,6 +22,11 @@ P4_PAIRS = (
     ("esp32_p4_nano", "esp32_p4_nano_v3"),
     ("ethermesh_1w", "ethermesh_1w_v3"),
 )
+P4_CASES = tuple(
+    (environment, legacy, minimum, maximum)
+    for legacy, revision_3 in P4_PAIRS
+    for environment, minimum, maximum in ((legacy, 1, 199), (revision_3, 301, 399))
+) + (("ethermesh_duo", "ethermesh_duo", 301, 399),)
 
 
 def fixture_images(root, environment="ethermesh_1w_v3", minimum=301, maximum=399):
@@ -32,7 +37,7 @@ def fixture_images(root, environment="ethermesh_1w_v3", minimum=301, maximum=399
     image[0:4] = bytes((0xE9, 1, 2, 0x40))
     struct.pack_into("<HBHH", image, 12, 18, 0, minimum, maximum)
     struct.pack_into("<I", image, 32, 0xABCD5432)
-    image[144:151] = b"v5.5.5\0" if environment.endswith("_v3") else b"v5.5.4\0"
+    image[144:151] = b"v5.5.5\0" if minimum >= 301 else b"v5.5.4\0"
     (out / "firmware.bin").write_bytes(image)
     (out / "bootloader.bin").write_bytes(image[:24] + b"bootloader-fixture")
     table = bytearray()
@@ -51,7 +56,7 @@ def fixture_images(root, environment="ethermesh_1w_v3", minimum=301, maximum=399
         data = (out / name).read_bytes()
         factory[offset:offset + len(data)] = data
     (out / "firmware.factory.bin").write_bytes(factory)
-    profile = "v3" if environment.endswith("_v3") else "pre_v3"
+    profile = "v3" if minimum >= 301 else "pre_v3"
     board_id = environment.removesuffix("_v3")
     info = {
         "environment": environment, "board_id": board_id,
@@ -74,6 +79,21 @@ def fixture_images(root, environment="ethermesh_1w_v3", minimum=301, maximum=399
 
 
 class AssetTests(unittest.TestCase):
+    def test_unsuffixed_duo_artifacts_require_revision_3_sdk(self):
+        for minimum, maximum in ((301, 399), (1, 199)):
+            with self.subTest(minimum=minimum), tempfile.TemporaryDirectory(prefix="duo-revision-") as directory:
+                root = Path(directory)
+                fixture_images(root, "ethermesh_duo", minimum, maximum)
+                with patch.object(builder, "ROOT", root), patch.object(builder, "FIRMWARE", root / "firmware"):
+                    if minimum == 301:
+                        builder.collect_env("ethermesh_duo")
+                        metadata = p4_firmware.validate_p4_bundle("ethermesh_duo", root / "firmware/ethermesh_duo")
+                        self.assertEqual(metadata["silicon"]["chip_variant"], "esp32p4")
+                        self.assertEqual(metadata["framework"]["esp_idf"], "v5.5.5")
+                    else:
+                        with self.assertRaises(ValueError):
+                            builder.collect_env("ethermesh_duo")
+
     def test_collector_rejects_stale_sdk_or_claimed_package_version(self):
         for defect in ("old_sdk", "package_mismatch"):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory(prefix="modem87-test-") as directory:
@@ -174,46 +194,58 @@ class AssetTests(unittest.TestCase):
     def test_collector_emits_checked_revision_contract_and_split_ota_data(self):
         with tempfile.TemporaryDirectory(prefix="modem87-test-") as directory:
             root = Path(directory)
-            for legacy, production in P4_PAIRS:
-                for environment, minimum, maximum in ((legacy, 1, 199), (production, 301, 399)):
-                    fixture_images(root, environment, minimum, maximum)
-                    with patch.object(builder, "ROOT", root), patch.object(builder, "FIRMWARE", root / "firmware"):
-                        builder.collect_env(environment)
-                    dest = root / "firmware" / environment
-                    self.assertTrue((dest / "firmware.json").is_file(), "P4 compatibility metadata is missing")
-                    self.assertTrue((dest / "boot_app0.bin").is_file())
-                    metadata = json.loads((dest / "firmware.json").read_text())
-                    self.assertEqual(metadata["environment"], environment)
-                    self.assertEqual(metadata["board_id"], legacy)
-                    self.assertEqual(metadata["silicon"]["min_revision"], minimum)
-                    self.assertEqual(metadata["silicon"]["max_revision"], maximum)
-                    self.assertEqual(metadata["framework"]["arduino"], "3.3.11" if environment == production else "3.3.8")
-                    self.assertEqual(metadata["framework"]["esp_idf"], "v5.5.5" if environment == production else "v5.5.4")
-                    self.assertEqual(metadata["parts"]["bootloader.bin"]["offset"], 0x2000)
-                    self.assertEqual(metadata["parts"]["boot_app0.bin"]["offset"], 0xE000)
-                    self.assertIn("image_header", metadata["parts"]["firmware.bin"], "Configured QIO must be distinguished from the DIO image header")
-                    self.assertEqual(metadata["settings"]["flash_mode"], "qio")
-                    self.assertEqual(metadata["parts"]["firmware.bin"]["image_header"]["flash_mode"], "dio")
-                    self.assertEqual(metadata["parts"]["firmware.bin"]["image_header"]["min_revision"], minimum)
-                    self.assertEqual(metadata["update_contract"]["board_id"], legacy)
-                    sums = (dest / "SHA256SUMS.txt").read_text()
-                    self.assertIn("  firmware.json\n", sums)
-                    self.assertIn("  boot_app0.bin\n", sums)
+            for environment, board_id, minimum, maximum in P4_CASES:
+                fixture_images(root, environment, minimum, maximum)
+                with patch.object(builder, "ROOT", root), patch.object(builder, "FIRMWARE", root / "firmware"):
+                    builder.collect_env(environment)
+                dest = root / "firmware" / environment
+                self.assertTrue((dest / "firmware.json").is_file(), "P4 compatibility metadata is missing")
+                self.assertTrue((dest / "boot_app0.bin").is_file())
+                metadata = json.loads((dest / "firmware.json").read_text())
+                self.assertEqual(metadata["environment"], environment)
+                self.assertEqual(metadata["board_id"], board_id)
+                self.assertEqual(metadata["silicon"]["min_revision"], minimum)
+                self.assertEqual(metadata["silicon"]["max_revision"], maximum)
+                self.assertEqual(metadata["framework"]["arduino"], "3.3.11" if minimum == 301 else "3.3.8")
+                self.assertEqual(metadata["framework"]["esp_idf"], "v5.5.5" if minimum == 301 else "v5.5.4")
+                self.assertEqual(metadata["parts"]["bootloader.bin"]["offset"], 0x2000)
+                self.assertEqual(metadata["parts"]["boot_app0.bin"]["offset"], 0xE000)
+                self.assertIn("image_header", metadata["parts"]["firmware.bin"], "Configured QIO must be distinguished from the DIO image header")
+                self.assertEqual(metadata["settings"]["flash_mode"], "qio")
+                self.assertEqual(metadata["parts"]["firmware.bin"]["image_header"]["flash_mode"], "dio")
+                self.assertEqual(metadata["parts"]["firmware.bin"]["image_header"]["min_revision"], minimum)
+                self.assertEqual(metadata["update_contract"]["board_id"], board_id)
+                sums = (dest / "SHA256SUMS.txt").read_text()
+                self.assertIn("  firmware.json\n", sums)
+                self.assertIn("  boot_app0.bin\n", sums)
 
 
 class ReleaseTests(unittest.TestCase):
-    def test_missing_production_assets_never_fall_back_to_legacy(self):
+    def test_missing_revision_3_assets_never_fall_back_to_legacy(self):
         with tempfile.TemporaryDirectory(prefix="modem87-test-") as directory:
             root = Path(directory)
             (root / "platformio.ini").write_text("\n".join(f"[env:{env}]" for env in p4_firmware.P4_PROFILES))
-            for legacy, _production in P4_PAIRS:
+            for legacy, _revision_3 in P4_PAIRS:
                 dest = root / legacy
                 dest.mkdir()
                 (dest / "SHA256SUMS.txt").write_text("unused fixture\n")
             with patch.object(release, "FIRMWARE", root), self.assertRaises(SystemExit) as error:
                 release.discover_asset_dirs()
-            for _legacy, production in P4_PAIRS:
-                self.assertIn(production, str(error.exception))
+            for _legacy, revision_3 in P4_PAIRS:
+                self.assertIn(revision_3, str(error.exception))
+            self.assertIn("ethermesh_duo", str(error.exception))
+
+    def test_suffixed_duo_assets_cannot_enter_release(self):
+        with tempfile.TemporaryDirectory(prefix="duo-revision_3-only-") as directory:
+            root = Path(directory)
+            (root / "platformio.ini").write_text("[env:ethermesh_duo]\n")
+            for environment in ("ethermesh_duo", "ethermesh_duo_v3"):
+                folder = root / environment
+                folder.mkdir()
+                (folder / "SHA256SUMS.txt").write_text("unused fixture\n")
+            with patch.object(release, "FIRMWARE", root), self.assertRaises(SystemExit) as error:
+                release.discover_asset_dirs()
+            self.assertIn("unexpected tracked asset directories: ethermesh_duo_v3", str(error.exception))
 
     def test_non_p4_checksums_do_not_require_p4_metadata(self):
         with tempfile.TemporaryDirectory(prefix="modem87-test-") as directory:
@@ -227,11 +259,10 @@ class ReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="modem87-test-") as directory:
             root = Path(directory)
             firmware = root / "firmware"
-            for legacy, production in P4_PAIRS:
-                for environment, minimum, maximum in ((legacy, 1, 199), (production, 301, 399)):
-                    fixture_images(root, environment, minimum, maximum)
-                    with patch.object(builder, "ROOT", root), patch.object(builder, "FIRMWARE", firmware):
-                        builder.collect_env(environment)
+            for environment, _board_id, minimum, maximum in P4_CASES:
+                fixture_images(root, environment, minimum, maximum)
+                with patch.object(builder, "ROOT", root), patch.object(builder, "FIRMWARE", firmware):
+                    builder.collect_env(environment)
             (firmware / "platformio.ini").write_text("\n".join(f"[env:{env}]" for env in p4_firmware.P4_PROFILES))
             with patch.object(release, "FIRMWARE", firmware):
                 first, first_sums, envs = release.package("host-test", root / "zip-a")
@@ -309,7 +340,35 @@ class BuildInfoTests(unittest.TestCase):
 
 
 class ProfileTests(unittest.TestCase):
-    def test_p4_asset_contract_changes_select_only_the_four_p4_builds(self):
+    def test_duo_uses_unsuffixed_revision_3_target(self):
+        config = configparser.ConfigParser(interpolation=None)
+        config.read(FIRMWARE / "platformio.ini")
+        self.assertIn("env:ethermesh_duo", config)
+        self.assertNotIn("env:ethermesh_duo_v3", config)
+        environments = builder.discover_envs()
+        self.assertEqual([name for name in environments if name.startswith("ethermesh_duo")], ["ethermesh_duo"])
+        self.assertIn("ethermesh_duo", builder.ENV_METADATA)
+        self.assertNotIn("ethermesh_duo_v3", builder.ENV_METADATA)
+        self.assertNotIn("ethermesh_duo_v3", p4_firmware.P4_PROFILES)
+        profile = p4_firmware.P4_PROFILES["ethermesh_duo"]
+        self.assertEqual((profile["board_id"], profile["profile"], profile["chip_variant"], profile["min_revision"], profile["max_revision"]),
+                         ("ethermesh_duo", "v3", "esp32p4", 301, 399))
+        with patch.object(builder, "git_changed_files", return_value=["firmware/include/boards/ethermesh_duo.h"]):
+            self.assertEqual(builder.select_envs("auto", environments, "base", "head"), ["ethermesh_duo"])
+        self.assertEqual(builder.select_envs("ethermesh_duo", environments, None, None), ["ethermesh_duo"])
+        with self.assertRaises(SystemExit):
+            builder.select_envs("ethermesh_duo_v3", environments, None, None)
+        def inherited(section, key):
+            current = config[section]
+            return current[key] if key in current else inherited(current["extends"], key)
+        self.assertEqual(inherited("env:ethermesh_duo", "board_build.chip_variant"), "esp32p4")
+        self.assertEqual(inherited("env:ethermesh_duo", "board_build.f_cpu"), "400000000L")
+        self.assertIn("55.03.311", inherited("env:ethermesh_duo", "platform"))
+        flags = inherited("env:ethermesh_duo", "build_flags")
+        self.assertIn("-DBOARD_ETHERMESH_DUO", flags)
+        self.assertNotIn("-DBOARD_ETHERMESH_1W", flags)
+
+    def test_p4_asset_contract_changes_select_all_p4_builds(self):
         environments = builder.discover_envs()
         expected = [name for name in environments if name in p4_firmware.P4_PROFILES]
         for path in ("firmware/tools/p4_firmware.py", "firmware/tools/platformio_p4_metadata.py"):
@@ -318,36 +377,42 @@ class ProfileTests(unittest.TestCase):
 
     def test_board_header_change_builds_both_silicon_profiles(self):
         environments = builder.discover_envs()
-        for legacy, production in P4_PAIRS:
+        for legacy, revision_3 in P4_PAIRS:
             with self.subTest(board=legacy):
                 with patch.object(builder, "git_changed_files", return_value=[
                     f"firmware/include/boards/{legacy}.h"
                 ]):
                     self.assertEqual(
                         builder.select_envs("auto", environments, "base", "head"),
-                        [legacy, production],
+                        [legacy, revision_3],
                     )
                 self.assertEqual(builder.select_envs(legacy, environments, None, None), [legacy])
-                self.assertEqual(builder.ENV_METADATA[production]["chip_family"], "ESP32-P4")
-                self.assertFalse(builder.ENV_METADATA[production]["web_manifest"])
+                self.assertEqual(builder.ENV_METADATA[revision_3]["chip_family"], "ESP32-P4")
+                self.assertFalse(builder.ENV_METADATA[revision_3]["web_manifest"])
 
-    def test_production_profiles_preserve_board_policy_and_legacy_selection(self):
+    def test_revision_3_profiles_preserve_board_policy_and_legacy_selection(self):
         config = configparser.ConfigParser(interpolation=None)
         config.read(FIRMWARE / "platformio.ini")
         environments = builder.discover_envs()
-        for legacy, production in P4_PAIRS:
+        def inherited(section, key):
+            current = config[section]
+            if key in current:
+                return current[key]
+            return inherited(current["extends"], key)
+
+        for legacy, revision_3 in P4_PAIRS:
             with self.subTest(board=legacy):
-                self.assertIn(production, environments)
+                self.assertIn(revision_3, environments)
                 old = config[f"env:{legacy}"]
-                new = config[f"env:{production}"]
-                self.assertEqual(old["board"], "esp32-p4-evboard")
+                new = config[f"env:{revision_3}"]
+                self.assertEqual(inherited(f"env:{legacy}", "board"), "esp32-p4-evboard")
                 self.assertEqual(new["extends"], f"env:{legacy}")
                 self.assertEqual(new["board_build.chip_variant"], "esp32p4")
                 self.assertEqual(new["board_build.f_cpu"], "400000000L")
-                self.assertEqual(old["platform"], "https://github.com/pioarduino/platform-espressif32/releases/download/55.03.38-1/platform-espressif32.zip")
+                self.assertEqual(inherited(f"env:{legacy}", "platform"), "https://github.com/pioarduino/platform-espressif32/releases/download/55.03.38-1/platform-espressif32.zip")
                 self.assertEqual(new.get("platform"), "https://github.com/pioarduino/platform-espressif32/releases/download/55.03.311/platform-espressif32.zip")
                 # Inherit the exact GPIO/RF macro, USB policy and flash layout.
-                # Only production targets get the v3.2-compatible SDK/uploader.
+                # Only revision_3 targets get the v3.2-compatible SDK/uploader.
                 for key in ("board", "build_flags", "lib_deps",
                             "board_build.partitions", "board_build.flash_size"):
                     self.assertNotIn(key, new)

@@ -3,7 +3,7 @@
 This firmware exposes a small HTTP API alongside the web UI.
 
 All API routes:
-- are LAN-only
+- restrict access to the [LAN/VPN source-IP allowlist](docs/networking.md#network-exposure-lan-only-by-design)
 - use the same HTTP Basic Auth as the web UI
 - use username `admin`
 - return JSON on success
@@ -91,6 +91,60 @@ Station G3 example:
 
 `pa_high_power_enabled` and `station_g3_external_lna_enabled` are Station G3-only.
 The LNA setting controls receive mode; firmware always bypasses the LNA before TX.
+
+### `GET /api/radios`
+
+On ESP32 network builds, returns one entry per declared radio slot, including
+disabled or failed owners.
+Each entry has `id`, `label`, `tcp_port`, `present`, `enabled`, `ready`,
+`tx_ready`, `connected_client_ip`, `radio` and `counters`. `present` describes
+board capability, not physical module detection. IDs and ports never compact
+when a slot is disabled. A single-radio board returns one entry.
+
+`connected_client_ip` belongs to that endpoint's current TCP client, not a
+device-wide last-client value. Different hosts can own different radio ports;
+each endpoint authenticates independently. For example, the client-identity
+fields of a two-radio response can be:
+
+```json
+[
+  {"id": 0, "label": "RF1", "tcp_port": 5055, "connected_client_ip": "192.0.2.10"},
+  {"id": 1, "label": "RF2", "tcp_port": 5056, "connected_client_ip": "192.0.2.20"}
+]
+```
+
+This excerpt omits the readiness, radio and counter fields. A disconnected
+endpoint reports `null`; disconnecting it does not transfer its requests,
+replies or identity to the other radio or a replacement client.
+
+Multi-radio `/api/stats` also adds `radios`. Existing scalar `radio`, `counters`
+and connection projections remain primary-radio views, not aggregates. Fixed
+board-declared ports cannot be changed by saving a conflicting scalar port.
+
+### `POST /api/radios`
+
+On a supported, explicitly opted-in ESP32 multi-radio board, saves the next
+boot's enabled selection. The object must contain only `enabled`, with exactly
+one Boolean per declared slot. A four-slot example is:
+
+```json
+{"enabled":[true,false,true,true]}
+```
+
+An all-false selection is valid. A successful checked save returns a saved/
+rebooting JSON acknowledgment and schedules reboot; it does not mutate live
+owners before reboot. Invalid schemas, unsupported boards and failed storage
+operations do not change the active selection or reboot. Use this endpoint,
+not ignored fields on `/api/config`, for radio selection.
+
+The native Settings form posts to `/radios`. Its client makes one save, then
+bounded authenticated readiness reads; it never automatically repeats a save.
+Software disable skips radio work but does not remove electrical power.
+
+See [multi-radio behavior and platform limits](docs/multi-radio.md). Different
+compatible applications can control different endpoints; the
+[TCP client integration guide](docs/tcp-client-integration.md) describes that
+binary radio interface separately from this HTTP API.
 
 ### `GET /api/network`
 
@@ -235,9 +289,57 @@ Periodic maintenance is disabled by default because each attempt briefly
 interrupts listening. Set `agc_reset_interval_sec` to `4` to enable the
 recommended four-second recovery interval.
 
+### `GET /api/tcp-ports`
+
+On supported ESP32 multi-radio layouts, returns the **active** listener ports in
+permanent radio-ID order. For example:
+
+```json
+{"supported":true,"tcp_ports":[5055,5056]}
+```
+
+Single-radio/unsupported layouts return `supported:false` and an empty array;
+their existing scalar `tcp_port` settings remain authoritative. This GET does
+not read or activate pending saved values.
+
+### `POST /api/tcp-ports`
+
+Save a complete per-radio bank and reboot:
+
+```bash
+curl -u admin:YOUR_PASSWORD \
+  -H 'Content-Type: application/json' \
+  -d '{"tcp_ports":[6200,6317]}' \
+  http://192.0.2.42/api/tcp-ports
+```
+
+The object accepts only `tcp_ports`: exactly one integer per declared radio,
+including disabled slots, in permanent ID order. Every port must be unique,
+from 1 to 65535, and not management HTTP port 80. Boolean/string/fractional,
+missing/extra/unknown-field, duplicate or out-of-range values return 400 before
+persistence. Unsupported layouts return 400; authentication/admission is the
+same as the other management endpoints.
+
+The bank is persisted separately from network/auth settings and radio enablement,
+then read back before success. A successful reply echoes the **pending** values:
+
+```json
+{"status":"saved","rebooting":true,"tcp_ports":[6200,6317]}
+```
+
+Running listeners are unchanged until restart; after boot, `/api/radios`, status
+queries and this GET report the applied values. Update each consuming client's
+port after changing it. HTTP remains on port 80. A write/readback failure returns
+500 with no requested reboot; active ports stay unchanged, but a post-write
+verification failure does not prove the prior on-flash record was retained.
+The WebUI's separate `/tcp-ports` form uses this same checked writer.
+
 ### `GET /api/config`
 
-Returns the saved editable configuration.
+Returns saved editable configuration. On a multi-radio board, scalar `tcp_port`
+is an **active RF1 view**, not a writer for the full bank. Use `/api/tcp-ports`
+for per-radio port changes; submitting an unchanged scalar alias is compatible,
+but a changed multi-radio scalar is rejected with endpoint guidance.
 
 Station G3 example:
 

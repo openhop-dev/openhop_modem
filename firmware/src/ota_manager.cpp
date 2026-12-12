@@ -6,12 +6,14 @@
 #include "agc_maintenance.h"
 #include <cmath>
 #include "board_config.h"
+#include "radio_layout.h"
 #include "dhcp_routes.h"
 #include "ethernet_manager.h"
 #include "gps_manager.h"
 #include "net_filter.h"
 #include "rf_frontend.h"
 #include "runtime_stats.h"
+#include "radio_settings.h"
 #include "tcp_server.h"
 #include "wifi_manager.h"
 #include "webui_shared.h"
@@ -207,6 +209,51 @@ static const char* radioStateLabel(const RuntimeStats::Snapshot& snap) {
     }
 }
 
+static void populateRadioModels(WebUiShared::Model& model) {
+    model.radios.clear();
+    const size_t count = RuntimeStats::radioCount();
+    for (size_t i = 0; i < count; ++i) {
+        RuntimeStats::RadioSnapshot snap{};
+        if (!RuntimeStats::captureRadio(i, snap)) continue;
+        WebUiShared::RadioEndpointModel endpoint;
+        endpoint.id = snap.id;
+        endpoint.label = snap.label ? snap.label : "";
+        endpoint.tcpPort = snap.tcpPort;
+        endpoint.ready = snap.ready;
+        endpoint.enabled = snap.enabled;
+        endpoint.txReady = snap.txReady;
+        endpoint.busy = snap.busy;
+        endpoint.connectedClientIp = TCPServer::getClientIP(snap.id).c_str();
+        endpoint.radio.available = snap.present;
+        endpoint.radio.state = !snap.enabled ? "Disabled" : !snap.present ? "Unavailable" : !snap.ready ? "Error" :
+            snap.standby ? "Standby" : snap.busy ? "Busy" : "RX/Idle";
+        endpoint.radio.standby = snap.standby;
+        endpoint.radio.autoCadEnabled = snap.autoCadEnabled;
+        endpoint.radio.frequencyHz = snap.radio.freq_hz;
+        endpoint.radio.bandwidthHz = snap.radio.bandwidth_hz;
+        endpoint.radio.spreadingFactor = snap.radio.sf;
+        endpoint.radio.codingRate = snap.radio.cr;
+        endpoint.radio.txPowerDbm = snap.radio.power_dbm;
+        endpoint.radio.syncword = snap.radio.syncword;
+        endpoint.radio.preambleLength = snap.radio.preamble_len;
+        endpoint.counters.rxPackets = snap.status.rx_count;
+        endpoint.counters.txPackets = snap.status.tx_count;
+        endpoint.counters.crcErrors = snap.status.crc_errors;
+        endpoint.counters.lastRssiDbm = snap.status.last_rssi;
+        endpoint.counters.lastSnrDb = snap.status.last_snr / 10.0f;
+        endpoint.counters.noiseFloorDbm = snap.status.noise_floor_x10 / 10.0f;
+        model.radios.push_back(endpoint);
+    }
+}
+
+static void populateTcpPortModels(WebUiShared::Model& model) {
+    model.tcpPorts.clear();
+    model.capabilities.tcpPortConfiguration = RadioSettings::portsSupported();
+    if (!model.capabilities.tcpPortConfiguration) return;
+    for (size_t i=0; i<RadioLayout::count(); ++i)
+        model.tcpPorts.push_back({static_cast<uint8_t>(i), RadioLayout::at(i).label, RadioLayout::port(i)});
+}
+
 static WebUiShared::Model buildWebUiModel() {
     const auto& cfg = WifiManager::getConfig();
     const RuntimeStats::Snapshot snap = RuntimeStats::capture();
@@ -243,6 +290,7 @@ static WebUiShared::Model buildWebUiModel() {
     model.capabilities.updateAvailable = true;
     model.capabilities.httpFirmwareUpload = true;
     model.capabilities.writableManagement = true;
+    model.capabilities.radioSelection = RadioSettings::supported();
     model.capabilities.exposeTcpToken = true;
 
     model.network.interfaceName = net.iface;
@@ -285,7 +333,8 @@ static WebUiShared::Model buildWebUiModel() {
     model.config.gateway = (uint32_t)cfg.gateway ? cfg.gateway.toString().c_str() : "";
     model.config.dns1 = (uint32_t)cfg.dns1 ? cfg.dns1.toString().c_str() : "";
     model.config.dns2 = (uint32_t)cfg.dns2 ? cfg.dns2.toString().c_str() : "";
-    model.config.tcpPort = cfg.tcpPort;
+    model.config.tcpPort = RadioLayout::port(0, cfg.tcpPort);
+    model.config.tcpPortReadOnly = RadioSettings::portsSupported();
     model.config.tcpTokenSet = cfg.tcpToken.length() > 0;
     model.config.tcpToken = cfg.tcpToken.c_str();
     model.config.wifiExternalAntenna = cfg.wifiExternalAntenna;
@@ -363,6 +412,8 @@ static WebUiShared::Model buildWebUiModel() {
     model.counters.lastRssiDbm = snap.status.last_rssi;
     model.counters.lastSnrDb = snap.status.last_snr / 10.0f;
     model.counters.noiseFloorDbm = snap.status.noise_floor_x10 / 10.0f;
+    populateRadioModels(model);
+    populateTcpPortModels(model);
     return model;
 }
 
@@ -628,7 +679,7 @@ static String buildNetworkJson(const WifiManager::Config& cfg,
         body += String(net.wifi_rssi_dbm);
     }
     body += F(",\"tcp_port\":");
-    body += String(cfg.tcpPort);
+    body += String(RadioLayout::port(0, cfg.tcpPort));
     body += F(",\"token_set\":");
     body += boolJson(cfg.tcpToken.length() > 0);
     body += F(",\"saved\":{");
@@ -656,7 +707,7 @@ static String buildConfigJson(const WifiManager::Config& cfg) {
     body += F(",\"tcp_token\":");
     body += jsonQuote(cfg.tcpToken);
     body += F(",\"tcp_port\":");
-    body += String(cfg.tcpPort);
+    body += String(RadioLayout::port(0, cfg.tcpPort));
     body += F(",\"use_static_ip\":");
     body += boolJson(cfg.useStaticIP);
     body += F(",\"static_ip\":");
@@ -732,6 +783,12 @@ static String buildStatsJson(const RuntimeStats::Snapshot& snap,
     body += buildNetworkJson(cfg, net);
     body += F(",\"gps\":");
     body += GPSManager::buildJson();
+    if (RadioLayout::count() > 1) {
+        WebUiShared::Model model;
+        populateRadioModels(model);
+        body += F(",\"radios\":");
+        body += WebUiShared::renderRadiosJson(model).c_str();
+    }
 #if defined(BOARD_STATION_G2) || defined(BOARD_STATION_G3)
     const auto& environment = snap.environment;
     body += F(",\"environment\":{\"sensor\":");
@@ -783,6 +840,19 @@ struct RfConfigPatch {
     uint16_t agcResetIntervalSec = 0;
 };
 
+static bool knownConfigFields(JsonObjectConst obj) {
+    for (JsonPairConst field : obj) {
+        const char* key = field.key().c_str();
+        if (strcmp(key, "hostname") && strcmp(key, "tcp_token") && strcmp(key, "tcp_port") &&
+            strcmp(key, "use_static_ip") && strcmp(key, "wifi_external_antenna") &&
+            strcmp(key, "wifi_power_save") && strcmp(key, "gps_enabled") &&
+            strcmp(key, "pa_high_power_enabled") && strcmp(key, "station_g3_external_lna_enabled") &&
+            strcmp(key, "heltec_v43_external_lna_enabled") && strcmp(key, "agc_reset_interval_sec") &&
+            strcmp(key, "network")) return false;
+    }
+    return true;
+}
+
 static bool applyConfigPatch(JsonVariantConst root,
                              WifiManager::Config& cfg,
                              RfConfigPatch& rfPatch,
@@ -794,7 +864,10 @@ static bool applyConfigPatch(JsonVariantConst root,
     }
 
     JsonObjectConst obj = root.as<JsonObjectConst>();
-
+    if (!knownConfigFields(obj)) {
+        error = "Unknown configuration field. Use /api/radios for radio selection.";
+        return false;
+    }
     JsonVariantConst hostVal = obj["hostname"];
     if (!hostVal.isNull()) {
         rebootRequired = true;
@@ -828,8 +901,10 @@ static bool applyConfigPatch(JsonVariantConst root,
             return false;
         }
         cfg.tcpPort = portVal.as<uint16_t>();
-        if (cfg.tcpPort == 0) {
-            error = "tcp_port must be between 1 and 65535.";
+        if (!RadioLayout::acceptsPrimaryPort(cfg.tcpPort)) {
+            error = RadioSettings::portsSupported()
+                ? "Change per-radio TCP ports through /api/tcp-ports."
+                : "tcp_port must be between 1 and 65535; port 80 is reserved.";
             return false;
         }
     }
@@ -1043,12 +1118,14 @@ static bool applyConfigPatch(JsonVariantConst root,
 // "PENDING_VERIFY". On the NEXT reboot the bootloader auto-reverts to
 // the previous slot unless we call esp_ota_mark_app_valid_cancel_rollback()
 // first. We only call it once we've proven:
-//   1. the radio came up (checked in main.cpp before OTAManager::begin)
-//   2. a valid host frame was parsed — proves USB-CDC + frame parser work
+//   1. main reached management startup (radio failures/disabled slots are local)
+//   2. a valid host frame was parsed, or Duo is intentionally management-only
+//      with every radio disabled (no binary modem client is then required)
 //   3. we've been running for SANITY_TIMEOUT_MS without crashing
 static void attemptMarkValid() {
     if (markedValid) return;
-    if (!sawValidFrame) return;
+    const bool managementOnly = RadioSettings::supported() && RadioSettings::activeMask() == 0;
+    if (!sawValidFrame && !managementOnly) return;
     if ((int32_t)(millis() - sanityDeadline) < 0) return;
 
     const esp_partition_t* running = esp_ota_get_running_partition();
@@ -1445,6 +1522,81 @@ static void handleApiRadio() {
     sendJson(200, buildRadioJson(RuntimeStats::capture()));
 }
 
+static void handleApiRadios() {
+    if (!checkAuth()) return;
+    WebUiShared::Model model;
+    populateRadioModels(model);
+    sendJson(200, String(WebUiShared::renderRadiosJson(model).c_str()));
+}
+
+static void saveRadioSelection(uint8_t mask) {
+    if (!RadioSettings::save(mask)) {
+        sendJsonError(500, "Failed to save radio selection.");
+        return;
+    }
+    String body = "{\"status\":\"saved\",\"rebooting\":true,\"enabled\":[";
+    for (size_t i = 0; i < RadioLayout::count(); ++i) {
+        if (i) body += ",";
+        body += (mask & (1U << i)) ? "true" : "false";
+    }
+    body += "]}";
+    sendJson(200, body);
+    delay(500);
+    ESP.restart();
+}
+
+static void handleRadioSave() {
+    if (!checkAuth()) return;
+    if (!RadioSettings::supported()) { sendJsonError(400, "Radio selection unsupported."); return; }
+    uint8_t mask = 0, seen = 0;
+    bool marker = false;
+    for (int n = 0; n < httpServer->args(); ++n) {
+        const String name = httpServer->argName(n);
+        const String value = httpServer->arg(n);
+        if (name == "radio_form" && value == "1" && !marker) { marker = true; continue; }
+        bool known = false;
+        for (size_t i = 0; i < RadioLayout::count(); ++i) {
+            if (name != String("rf") + String((unsigned)i)) continue;
+            const uint8_t bit = uint8_t(1U << i);
+            if (value == "1" && !(seen & bit) && (RadioSettings::declaredMask() & bit)) {
+                mask |= bit; seen |= bit; known = true;
+            }
+            break;
+        }
+        if (!known) { sendJsonError(400, "Invalid radio form field."); return; }
+    }
+    if (!marker) { sendJsonError(400, "Missing radio form marker."); return; }
+    saveRadioSelection(mask);
+}
+
+static void handleApiRadiosPost() {
+    if (!checkAuth()) return;
+    if (!RadioSettings::supported()) { sendJsonError(400, "Radio selection unsupported."); return; }
+    const String raw = httpServer->arg("plain");
+    JsonDocument doc;
+    if (deserializeJson(doc, raw.c_str()) || !doc.is<JsonObject>()) {
+        sendJsonError(400, "Expected JSON object with enabled Boolean array."); return;
+    }
+    const JsonObjectConst obj = doc.as<JsonObjectConst>();
+    if (obj.size() != 1 || !obj["enabled"].is<JsonArrayConst>()) {
+        sendJsonError(400, "Only enabled Boolean array is accepted."); return;
+    }
+    const JsonArrayConst values = obj["enabled"].as<JsonArrayConst>();
+    if (values.size() != RadioLayout::count()) {
+        sendJsonError(400, "enabled length must match declared radio count."); return;
+    }
+    uint8_t mask = 0;
+    for (size_t i = 0; i < values.size(); ++i) {
+        if (!values[i].is<bool>()) { sendJsonError(400, "enabled entries must be Boolean."); return; }
+        if (values[i].as<bool>()) mask |= uint8_t(1U << i);
+    }
+    if (mask & uint8_t(~RadioSettings::declaredMask())) {
+        sendJsonError(400, "Undeclared radio selection."); return;
+    }
+    saveRadioSelection(mask);
+}
+
+
 static void handleApiNetwork() {
     if (!checkAuth()) return;
 
@@ -1583,10 +1735,135 @@ static void handleHostnameSave() {
     ESP.restart();
 }
 
+static String tcpPortArrayJson(const uint16_t* ports, size_t count) {
+    String out = "[";
+    for (size_t i=0; i<count; ++i) {
+        if (i) out += ",";
+        out += String(ports[i]);
+    }
+    return out + "]";
+}
+
+static void saveTcpPortSettings(const uint16_t* ports, size_t count) {
+    if (!RadioSettings::portsSupported() || !RadioLayout::validTcpPorts(ports,count)) {
+        sendJsonError(400, "Provide one unique TCP port per radio (1-65535; HTTP port 80 is reserved).");
+        return;
+    }
+    if (!RadioSettings::saveTcpPorts(ports,count)) {
+        sendJsonError(500, "Failed to save and verify TCP ports. Running ports are unchanged; no reboot was requested.");
+        return;
+    }
+    // Echo the accepted pending tuple, not the still-active listener values.
+    sendJson(200, String("{\"status\":\"saved\",\"rebooting\":true,\"tcp_ports\":") + tcpPortArrayJson(ports,count) + "}");
+    delay(150);
+    ESP.restart();
+}
+
+static void handleApiTcpPorts() {
+    if (!checkAuth()) return;
+    if (!RadioSettings::portsSupported()) {
+        sendJson(200, "{\"supported\":false,\"tcp_ports\":[]}");
+        return;
+    }
+    uint16_t ports[RadioLayout::CAPACITY]{};
+    const size_t count = RadioLayout::count();
+    for (size_t i=0; i<count; ++i) ports[i] = RadioLayout::port(i);
+    sendJson(200, String("{\"supported\":true,\"tcp_ports\":") + tcpPortArrayJson(ports,count) + "}");
+}
+
+static void handleTcpPortsSave() {
+    if (!checkAuth()) return;
+    if (!RadioSettings::portsSupported()) {
+        sendJsonError(400, "Use the single-radio TCP port control on this board.");
+        return;
+    }
+    const size_t count = RadioLayout::count();
+    if (httpServer->args() != static_cast<int>(count + 1)) {
+        sendJsonError(400, "Provide every radio port exactly once.");
+        return;
+    }
+    uint16_t ports[RadioLayout::CAPACITY]{};
+    bool seen[RadioLayout::CAPACITY]{}, marker = false;
+    for (int arg=0; arg<httpServer->args(); ++arg) {
+        const String name = httpServer->argName(arg), value = httpServer->arg(arg);
+        if (name == "ports_form") {
+            if (marker || value != "1") {
+                sendJsonError(400, "Invalid TCP port form marker.");
+                return;
+            }
+            marker = true;
+            continue;
+        }
+        size_t slot = 0;
+        while (slot<count && name != String("port") + String(static_cast<unsigned>(slot))) ++slot;
+        if (slot==count || seen[slot] || !RadioSettings::parseTcpPort(value.c_str(),value.length(),ports[slot])) {
+            sendJsonError(400, "Invalid, duplicate or unknown radio TCP port field.");
+            return;
+        }
+        seen[slot] = true;
+    }
+    if (!marker) {
+        sendJsonError(400, "TCP port form marker is required.");
+        return;
+    }
+    for (size_t i=0; i<count; ++i) if (!seen[i]) {
+        sendJsonError(400, "Every radio TCP port is required.");
+        return;
+    }
+    saveTcpPortSettings(ports,count);
+}
+
+static void handleApiTcpPortsPost() {
+    if (!checkAuth()) return;
+    if (!RadioSettings::portsSupported()) {
+        sendJsonError(400, "Use the single-radio TCP port control on this board.");
+        return;
+    }
+    const String body = httpServer->arg("plain");
+    JsonDocument document;
+    if (body.length()>512 || deserializeJson(document,body) || !document.is<JsonObject>()) {
+        sendJsonError(400, "Expected a JSON object containing tcp_ports.");
+        return;
+    }
+    const JsonObjectConst object = document.as<JsonObjectConst>();
+    if (object.size()!=1 || !object["tcp_ports"].is<JsonArrayConst>()) {
+        sendJsonError(400, "Only the tcp_ports array is accepted.");
+        return;
+    }
+    const JsonArrayConst values = object["tcp_ports"].as<JsonArrayConst>();
+    const size_t count = RadioLayout::count();
+    if (values.size()!=count) {
+        sendJsonError(400, "Provide exactly one TCP port per declared radio.");
+        return;
+    }
+    uint16_t ports[RadioLayout::CAPACITY]{};
+    for (size_t i=0; i<count; ++i) {
+        if (!values[i].is<uint16_t>()) {
+            sendJsonError(400, "Each TCP port must be an integer from 1 to 65535.");
+            return;
+        }
+        ports[i] = values[i].as<uint16_t>();
+    }
+    saveTcpPortSettings(ports,count);
+}
+
 static void handleNetworkSave() {
     if (!checkAuth()) return;
+    uint16_t requestedPort = 0;
+    const bool hasPort = httpServer->hasArg("port");
+    if (hasPort) {
+        const String value = httpServer->arg("port");
+        if (!RadioSettings::parseTcpPort(value.c_str(),value.length(),requestedPort) ||
+            !RadioLayout::acceptsPrimaryPort(requestedPort)) {
+            httpServer->send(400, "text/plain", RadioSettings::portsSupported()
+                ? "Change per-radio TCP ports with Save TCP ports or /api/tcp-ports.\n"
+                : "TCP port must be a decimal integer from 1 to 65535; port 80 is reserved.\n");
+            return;
+        }
+    }
 
     WifiManager::Config cfg = WifiManager::getConfig();
+    if (hasPort && !RadioSettings::portsSupported()) cfg.tcpPort = requestedPort;
     cfg.useStaticIP = httpServer->hasArg("static");
     cfg.staticIP    = parseIPArg(httpServer->arg("ip"));
     cfg.subnet      = parseIPArg(httpServer->arg("sn"));
@@ -1899,6 +2176,12 @@ void begin(const String& hn, const String& tk) {
     httpServer->on("/api/temp", HTTP_GET, handleApiTemp);
     httpServer->on("/api/system", HTTP_GET, handleApiSystem);
     httpServer->on("/api/radio", HTTP_GET, handleApiRadio);
+    httpServer->on("/api/radios", HTTP_GET, handleApiRadios);
+    httpServer->on("/api/radios", HTTP_POST, handleApiRadiosPost);
+    httpServer->on("/radios", HTTP_POST, handleRadioSave);
+    httpServer->on("/tcp-ports", HTTP_POST, handleTcpPortsSave);
+    httpServer->on("/api/tcp-ports", HTTP_GET, handleApiTcpPorts);
+    httpServer->on("/api/tcp-ports", HTTP_POST, handleApiTcpPortsPost);
     httpServer->on("/api/network", HTTP_GET, handleApiNetwork);
     httpServer->on("/api/gps", HTTP_GET, handleApiGps);
     httpServer->on("/api/stats", HTTP_GET, handleApiStats);

@@ -2,8 +2,9 @@
 
 This is the modem-side build/artifact contract for [issue #87](https://github.com/openhop-dev/openhop_modem/issues/87).
 Adding source support to `main` does not publish a new release. Browser-flasher
-revision detection/selection is separate work in `openHop-Modem-Flasher`, and
-physical acceptance is still required before calling these targets operational.
+revision detection/selection is separate work in `openHop-Modem-Flasher`.
+Compiled revision ranges are not physical acceptance of every board or revision;
+the scoped development qualification is recorded below.
 
 ## Supported build matrix
 
@@ -18,16 +19,32 @@ v3.2. ECO/ROM banner names are not a substitute for reading the chip revision.
 | Waveshare ESP32-P4-Nano | `esp32_p4_nano_v3` | `esp32p4` | 301–399 (v3.1–v3.99) | 400 MHz | 55.03.311 / 3.3.11 / 5.5.5 |
 | MeshSmith EtherMesh-1W | `ethermesh_1w` | `esp32p4_es` | 1–199 (v0.1–v1.99) | 360 MHz | 55.03.38-1 / 3.3.8 / 5.5.4 |
 | MeshSmith EtherMesh-1W | `ethermesh_1w_v3` | `esp32p4` | 301–399 (v3.1–v3.99) | 400 MHz | 55.03.311 / 3.3.11 / 5.5.5 |
+| MeshSmith EtherMesh-Duo | `ethermesh_duo` | `esp32p4` | 301–399 (v3.1–v3.99) | 400 MHz | 55.03.311 / 3.3.11 / 5.5.5 |
 
-The stock Arduino SDKs do **not** include literal v3.0 in their production
-profile. Do not round `301` down to `300`, accept v2.x as "pre-v3", widen
-metadata, or reuse an engineering-sample binary on production silicon. A v3.0
+EtherMesh-Duo uses ESP32-P4 v3.1–v3.99 and has one target, `ethermesh_duo`,
+without a revision suffix. Within the EtherMesh range, only EtherMesh-1W has
+separate v0.1–v1.99 and v3.1–v3.99 builds. The existing Waveshare P4-Nano
+profiles are a separate board's support matrix.
+
+The stock Arduino SDK profile for ESP32-P4 v3.1–v3.99 does **not** include
+literal P4 v3.0.
+Do not round `301` down to `300`, accept v2.x under the v0.1–v1.99 profile, widen
+metadata, or reuse a v0.1–v1.99 binary on v3.1–v3.99 silicon. A v3.0
 profile would need a separately built SDK and bootloader with `REV_MIN_300`,
 followed by its own verification.
 
-The `_v3` environments inherit their physical board's application macro, GPIO,
-Ethernet, radio/RF-front-end, serial, display and partition policies. Only the
-platform pin, SDK chip selector and CPU clock differ. Both families keep:
+Bounded shared-runtime qualification passed on an ESP32-P4 v0.1–v1.99
+EtherMesh-1W and an ESP32-P4 v3.1–v3.99 EtherMesh-Duo.
+Both passed app-only update/reboot, authenticated TCP and packet-level RX/TX
+checks. This does not qualify P4-Nano, every revision in the SDK ranges, full
+factory recovery or the other board/profile combinations. See the
+[multi-radio validation scope](multi-radio.md#validation-boundaries).
+
+For boards with both silicon families, `_v3` siblings preserve the physical
+board's application macro, GPIO, Ethernet, radio/RF-front-end, serial, display
+and partition policies; only the platform pin, SDK chip selector and CPU clock
+differ. Duo has only its v3.1–v3.99 target and its own application macro.
+All supported profiles keep:
 
 - MCU and Arduino pin variant `esp32p4`;
 - 16 MiB flash, `default_16MB.csv`, QIO flash at 80 MHz;
@@ -45,13 +62,13 @@ to `esp32-p4_r3-evboard` indiscriminately: it adds CDC-on-boot defaults.
 describes two different compatibility layers:
 
 1. The v3.2 ROM's flash-power behavior needs an updated download tool. The new
-   production environments pin a platform with esptool 5.3.0. A browser uses its
+   v3.1–v3.99 environments pin a platform with esptool 5.3.0. A browser uses its
    own loader; the esptool-js fix alone does not update firmware or bootloaders.
 2. Older IDF watchdog code applies compensation intended for v3.1 and earlier
    to v3.2. IDF 5.5.5 adds the chip-revision check. The documented startup-reset
    scenario involves an absent/failing external 32 kHz crystal. The inspected
    stock SDKs use internal RC, so the advisory is not proof of the reported
-   modem's exact reset cause. The new production profiles nevertheless take
+   modem's exact reset cause. The v3.1–v3.99 profiles nevertheless take
    the patched SDK/bootloader rather than carrying that defect forward.
 
 No watchdog is disabled, no eFuse is changed, and no board pin/RF policy is
@@ -59,10 +76,10 @@ changed as a workaround. Adding `-DCONFIG_*` to an Arduino application does not
 rebuild its precompiled SDK or bootloader.
 
 The builder records the selected SDK's clock/watchdog settings. Validation
-requires an advisory-patched SDK for every production bundle, even with the
+requires an advisory-patched SDK for every v3.1–v3.99 bundle, even with the
 current internal-RC default, and checks that the application's embedded IDF
 version agrees with the resolved SDK package. It will not relabel an earlier
-unpatched candidate as the final production target.
+unpatched candidate as a valid v3.1–v3.99 target.
 
 ## Build and stage without publishing
 
@@ -77,10 +94,11 @@ pio run -d firmware -e esp32_p4_nano
 pio run -d firmware -e esp32_p4_nano_v3
 pio run -d firmware -e ethermesh_1w
 pio run -d firmware -e ethermesh_1w_v3
+pio run -d firmware -e ethermesh_duo
 
 # Generate complete candidates outside tracked firmware directories.
 python3 firmware/tools/build_firmware_assets.py \
-  --variant esp32_p4_nano,esp32_p4_nano_v3,ethermesh_1w,ethermesh_1w_v3 \
+  --variant esp32_p4_nano,esp32_p4_nano_v3,ethermesh_1w,ethermesh_1w_v3,ethermesh_duo \
   --output-dir "$HOME/firmware-candidates/p4"
 ```
 
@@ -93,10 +111,11 @@ project configuration checksum changes. Never edit build configuration or repair
 packages underneath another build. Each environment retains separate outputs,
 but they still share that project-wide cleanup boundary.
 
-A P4 board-header change selects both silicon profiles. Changes to the P4
-metadata helper/hook select all four P4 environments. Existing explicit legacy
+A paired P4 board-header change selects both silicon profiles; a Duo header
+change selects only `ethermesh_duo`. Changes to the P4 metadata helper/hook
+select all supported P4 environments in the matrix. Explicit v0.1–v1.99
 environment names still select only that environment; `all` includes the new
-production environments. No feature-branch push build or release trigger is
+v3.1–v3.99 environments. No feature-branch push build or release trigger is
 introduced by this work.
 
 ## Bundle and metadata contract
@@ -139,15 +158,18 @@ limits, and verify factory components byte-for-byte at their stated offsets.
 They also verify nonoverlapping in-flash partitions and that the application
 fits both OTA slots. Checksums are integrity/provenance checks, not signatures.
 
-Release packaging requires **all** declared environments. Missing `_v3` assets,
-missing/unchecksummed metadata or OTA data, mixed board identities and mixed
-components are errors, not reasons to substitute a legacy ZIP. The existing
-per-environment ZIP naming remains `openhop-modem-{environment}-{tag}.zip`.
+Release packaging requires **all** declared environments. Missing revision-matched
+assets, missing/unchecksummed metadata or OTA data, mixed board identities and
+mixed components are errors, not reasons to substitute a v0.1–v1.99 ZIP for
+v3.1–v3.99.
+The per-environment ZIP naming remains `openhop-modem-{environment}-{tag}.zip`.
 The main-branch asset workflow can generate these directories after the source
 merge; publishing a release remains a separate explicit step.
 
-Until a versioned release is requested, `FW_VERSION_BASE` stays unchanged.
-Legacy and production builds of one physical board intentionally retain the
+`FW_VERSION_BASE` is the canonical source version and changes only when a new
+version is requested. A source-version bump does not regenerate prebuilt images
+or authorize relabeling their existing manifests/checksums. The v0.1–v1.99 and
+v3.1–v3.99 builds of one physical board intentionally retain the
 same runtime board/version suffix. Use the selected environment, metadata and
 exact artifact checksum to identify a candidate, not the version text alone.
 
@@ -157,7 +179,7 @@ Keep one user-facing entry per physical board. Before erase/write, the flasher
 must connect, read family/revision, select that board's matching bundle, validate
 its metadata/checksums, and show the detected revision and chosen environment.
 Detection failure, an unsupported revision or missing matching assets must stop
-without erasing. Do not fall back to an available legacy bundle.
+without erasing. Do not fall back to a bundle for a different revision range.
 
 A firmware-only update also needs proof of the installed bootloader/partition
 contract. If that proof is unavailable, require an explicit full-install/recovery
@@ -180,9 +202,11 @@ selection; preserve configuration separately. App-only USB/OTA updates do not
 replace a bootloader or partition table and are appropriate only with a proven
 matching update contract. Never bypass a revision rejection by forcing a write.
 
-Hardware acceptance remains separate from compilation and successful transfer:
+Hardware acceptance remains separate from compilation and successful transfer.
+For another board/profile or changed artifacts, verify the applicable cases
+rather than treating the existing scoped qualification as a blanket pass:
 
-- test at least one legacy board and one production board, including the
+- test at least one v0.1–v1.99 board and one v3.1–v3.99 board, including the
   reported ECO7/v3.2 unit;
 - record physical board/revision, source/artifact identity and exact SHA-256;
 - cold boot with the serial monitor closed, then record application startup,
