@@ -1,12 +1,11 @@
 # Changelog
 
-Notable user-facing changes to openHop Modem are recorded here. Unreleased
-entries describe development source; use a published release and its matching
-firmware assets for installation.
+Notable user-facing changes to openHop Modem are recorded here. Use a published
+release and its matching firmware assets for installation.
 
 For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openhop_modem/releases).
 
-## v1.4.5 — Unreleased
+## v1.4.5
 
 ### Added
 
