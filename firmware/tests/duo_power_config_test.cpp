@@ -277,7 +277,7 @@ static void bootBand() {
     }
 }
 static void identity() {
-    const std::string expected = "v1.4.5-ethermesh_duo";
+    const std::string expected = "v1.5.0-ethermesh_duo";
     assert(RuntimeStats::capture().firmwareVersion == expected.c_str());
     for (size_t id = 0; id < 2; ++id) {
         clear(); send(id, CMD_GET_VERSION); const auto reply = only(id, CMD_VERSION_RESP);

@@ -1,6 +1,6 @@
 # Wi-Fi AP selection validation (#96)
 
-The v1.4.5 development connection path sets `WIFI_ALL_CHANNEL_SCAN` and
+The v1.5.0 development connection path sets `WIFI_ALL_CHANNEL_SCAN` and
 `WIFI_CONNECT_AP_BY_SIGNAL` before every station connection attempt. Fast scan
 can stop at the first matching AP; all-channel scan allows the driver to rank
 matching candidates by signal instead. No BSSID, channel or minimum RSSI is
@@ -35,7 +35,7 @@ SDK association choices or AP authentication.
 Use the exact Photon 1W / XIAO ESP32-C6 build and one physical modem. Keep a
 known-good app and USB recovery available before a separately authorized flash.
 Identify an unchanged-version test by source revision/patch and application
-SHA-256: the `v1.4.5` label alone cannot distinguish candidates.
+SHA-256: the `v1.5.0` label alone cannot distinguish candidates.
 
 Keep SSID/security, AP firmware/channels, modem placement, external-antenna
 selection, power-save and static/DHCP configuration unchanged during the A/B
