@@ -100,7 +100,7 @@ int main(){
     std::cout<<"PASS actual authenticated radio form/JSON handlers: typed exact schema, both-off, routing, checked failure, saved/reboot reply, active unchanged\n";
 }
 '''
-    dependency=FW/'.pio/libdeps/ethermesh_duo_v3/ArduinoJson/src'
+    dependency=FW/'.pio/libdeps/ethermesh_duo/ArduinoJson/src'
     assert (dependency/'ArduinoJson.h').exists(), 'resolved local ArduinoJson dependency required (do not download)'
     with tempfile.TemporaryDirectory(prefix='radio-http-',dir=os.environ.get('TMPDIR')) as d:
         source=Path(d)/'http.cpp'; source.write_text(code); exe=Path(d)/'http'

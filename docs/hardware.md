@@ -122,11 +122,12 @@ sets `rx_pin` / `tx_pin` in `RfSwitchPolicy`.
 
 ## Porting to another ESP32-P4 board
 
-ESP32-P4 engineering-sample/pre-v3 and production-silicon binaries are not
-interchangeable. Existing `esp32_p4_nano` / `ethermesh_1w` targets retain their
-legacy SDK; `esp32_p4_nano_v3` / `ethermesh_1w_v3` use the production SDK and
-matching bootloader with the v3.2 compatibility fixes. Stock compiled limits
-are 1–199 and 301–399 respectively, not every revision below/above v3. Read the
+ESP32-P4 v0.1–v1.99 and v3.1–v3.99 binaries are not interchangeable.
+`esp32_p4_nano` / `ethermesh_1w` use the v0.1–v1.99 SDK;
+`esp32_p4_nano_v3` / `ethermesh_1w_v3` and the single `ethermesh_duo` target
+use the v3.1–v3.99 SDK and matching bootloader with the v3.2 compatibility fixes.
+Stock compiled limits are 1–199 and 301–399 respectively; neither profile
+claims support for v2.x or literal v3.0. Read the
 [P4 silicon matrix, artifact contract and remaining flasher/hardware gates](p4-silicon.md)
 before selecting firmware. Source support does not publish a new release or
 enable automatic selection in the public flasher.

@@ -26,8 +26,8 @@ P4_PROFILES = {
         (board + "_v3", "v3", "esp32p4", 301, 399),
     )
 }
-# Duo hardware is production-P4 only; do not synthesize a legacy SDK profile.
-P4_PROFILES["ethermesh_duo_v3"] = {
+# Duo uses ESP32-P4 v3.1-v3.99; its sole target needs no revision suffix.
+P4_PROFILES["ethermesh_duo"] = {
     "board_id": "ethermesh_duo",
     "profile": "v3",
     "chip_variant": "esp32p4",
@@ -203,7 +203,7 @@ def validate_p4_bundle(environment: str, directory: Path, metadata: dict | None 
         raise ValueError("P4 application descriptor disagrees with the resolved SDK package")
     fixed_wdt_rom = (5, 5, 5) <= idf_version < (6, 0, 0) or idf_version >= (6, 0, 1)
     if profile["profile"] == "v3" and not fixed_wdt_rom:
-        raise ValueError("P4 production bundles require the AR2026-004 patched SDK")
+        raise ValueError("P4 v3.1-v3.99 bundles require the AR2026-004 patched SDK")
     if (int(config["CONFIG_ESP_REV_MIN_FULL"]) != profile["min_revision"]
             or int(config["CONFIG_ESP_REV_MAX_FULL"]) != profile["max_revision"]):
         raise ValueError("P4 SDK revision limits differ from the bundle contract")

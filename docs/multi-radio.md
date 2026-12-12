@@ -189,11 +189,11 @@ host configuration grants TX authority; recovery/resume cannot turn a boot
 preset into authorization. Requested SX1262 drive is not measured PA output or
 EIRP; the external PA can produce approximately 30 dBm.
 
-Build `ethermesh_duo_v3` for supported production P4 silicon 301..399.
-EtherMesh-Duo has no legacy-P4 hardware or build; only EtherMesh-1W offers both
-silicon families within the EtherMesh range. Builds from the v1.4.5 source
-report `v1.4.5-ethermesh_duo`; a source version bump does not regenerate existing
-prebuilt assets. See
+Build `ethermesh_duo` for ESP32-P4 v3.1–v3.99 (SDK limits 301..399).
+Duo has one target, without a revision suffix. Within the EtherMesh range,
+EtherMesh-1W alone offers both v0.1–v1.99 and v3.1–v3.99 builds. Builds from
+the v1.4.5 source report `v1.4.5-ethermesh_duo`; a source version bump does not
+regenerate existing prebuilt assets. See
 [P4 silicon profiles](p4-silicon.md). Source profiles do not mean that matching
 assets are already published or selectable in the browser flasher.
 
@@ -208,9 +208,9 @@ on these four units:
 
 | Board / environment | Owners | Physical coverage |
 |---|---:|---|
-| EtherMesh-Duo / `ethermesh_duo_v3` | 2 | RF1-only operation; both enabled with three distinct sequential TX probes per radio, exact distant and peer RX, and controls during pending TX |
+| EtherMesh-Duo (ESP32-P4 v3.1–v3.99) | 2 | RF1-only operation; both enabled with three distinct sequential TX probes per radio, exact distant and peer RX, and controls during pending TX |
 | Station G2 / `station_g2` | 1 | Fresh RX before/after three distinct TX probes, each decoded by both reference radios; controls during pending TX |
-| EtherMesh-1W / `ethermesh_1w` | 1 | Legacy P4 plus single E22P; fresh RX before/after three distinct TX probes, each decoded by both reference radios; controls during pending TX |
+| EtherMesh-1W / `ethermesh_1w` | 1 | P4 v0.1–v1.99 plus single E22P; fresh RX before/after three distinct TX probes, each decoded by both reference radios; controls during pending TX |
 | Heltec V4.2 / `heltec_v42` | 1 | Fresh RX before/after three distinct TX probes, each decoded by both reference radios; controls during pending TX; GPS activity and a valid fix after restoration |
 
 Each unit passed app-only installation, authenticated protocol health and

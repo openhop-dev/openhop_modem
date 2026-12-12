@@ -23,9 +23,9 @@ your board:
 | RAK3112 WisMesh | `rak3112_wismesh` | `rak3112-<mac3>.local` | Wi-Fi |
 | B&Q Consulting Station G2 | `station_g2` | `station-g2-<mac3>.local` | Wi-Fi |
 | BQ Voyage Station G3 | `station_g3` | `station-g3-<mac3>.local` | Wi-Fi |
-| WaveShare ESP32-P4-Nano (+ off-board E22) | `esp32_p4_nano` (legacy), `esp32_p4_nano_v3` (v3.1/v3.2) | `p4nano-<mac3>.local` | **Ethernet or Wi-Fi** (runtime auto-select; cable plugged → ETH, no link → WiFi fallback. Both at once is unstable with radio active — see [P4 carrier notes](docs/hardware.md#porting-to-another-esp32-p4-board)) |
-| MeshSmith EtherMesh-1W | `ethermesh_1w` (legacy), `ethermesh_1w_v3` (v3.1/v3.2) | `ethermesh-1w-<mac3>.local` | **Ethernet** |
-| MeshSmith EtherMesh-Duo | `ethermesh_duo_v3` (production P4 only) | `ethermesh-duo-<mac3>.local` | **Ethernet**, default RF1 TCP5055 / RF2 TCP5056 |
+| WaveShare ESP32-P4-Nano (+ off-board E22) | `esp32_p4_nano` (v0.1–v1.99), `esp32_p4_nano_v3` (v3.1–v3.99) | `p4nano-<mac3>.local` | **Ethernet or Wi-Fi** (runtime auto-select; cable plugged → ETH, no link → WiFi fallback. Both at once is unstable with radio active — see [P4 carrier notes](docs/hardware.md#porting-to-another-esp32-p4-board)) |
+| MeshSmith EtherMesh-1W | `ethermesh_1w` (v0.1–v1.99), `ethermesh_1w_v3` (v3.1–v3.99) | `ethermesh-1w-<mac3>.local` | **Ethernet** |
+| MeshSmith EtherMesh-Duo | `ethermesh_duo` (P4 v3.1–v3.99) | `ethermesh-duo-<mac3>.local` | **Ethernet**, default RF1 TCP5055 / RF2 TCP5056 |
 | Heltec T114 | `heltec_t114` | n/a | none — USB-CDC + UART only |
 | RAK4631 USB | `rak4631_usb` | n/a | none — USB-CDC only |
 | RAK4631 WisMesh Ethernet Gateway | `rak4631_wismesh_eth` | n/a (use DHCP lease/IP) | **Ethernet** (W5100S, TCP 5055 + WebUI/API 80) — no mDNS; WebUI OTA disabled; Bluetooth DFU OTA supported |
@@ -101,10 +101,10 @@ a generic hand-written multi-image command for a fresh P4 install.
 `<env>` is one of: `heltec_v3`, `heltec_v4`, `heltec_v42`, `heltec_v43`,
 `heltec_tracker_v2`, `ikoka_stick`, `xiao_wio_sx1262`, `photon_1w_xiao_esp32c6`,
 `lilygo_t3s3`, `lilygo_tbeam_s3_supreme`, `lilygo_tbeam_1w`, `rak3112_wismesh`, `esp32_p4_nano`,
-`ethermesh_1w`, `station_g2`, or `station_g3`.
+`ethermesh_1w`, `ethermesh_duo`, `station_g2`, or `station_g3`.
 
-P4 production-silicon builds additionally use `esp32_p4_nano_v3` and
-`ethermesh_1w_v3`. All P4 bundles add checksummed `firmware.json` compatibility
+P4 v3.1–v3.99 builds use `esp32_p4_nano_v3`, `ethermesh_1w_v3`, and
+`ethermesh_duo`. All P4 bundles add checksummed `firmware.json` compatibility
 metadata and `boot_app0.bin`; match both board and silicon revision before
 writing. Use esptool 5.3.0 or newer for v3.2 hardware. The complete factory image
 can overwrite configuration/NVS; an app-only update cannot replace an

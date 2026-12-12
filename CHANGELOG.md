@@ -14,7 +14,7 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
   readiness, IRQs, counters, RX recovery and cooperative TX/CAD/backoff service
   are independent per owner, keeping controls and peer radios responsive while
   a transmission is pending.
-- EtherMesh-Duo profile for production ESP32-P4 silicon only, with RF1
+- EtherMesh-Duo profile for ESP32-P4 v3.1–v3.99, with RF1
   defaulting to TCP 5055 and optional RF2 to TCP 5056. RF1-only is the normal
   first-use population; enabling RF2 does not renumber radio IDs.
 - Editable per-radio TCP listener ports in Network settings, with checked
@@ -68,9 +68,9 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
 
 ### Added
 
-- Separate production-silicon builds for EtherMesh-1W and ESP32-P4 Nano, with
+- Separate ESP32-P4 v3.1–v3.99 builds for EtherMesh-1W and ESP32-P4 Nano, with
   matching SDKs/bootloaders and checked board/revision metadata, while retaining
-  the existing legacy builds. (#88)
+  the existing v0.1–v1.99 builds. (#88)
 - Runtime host-protocol controls and capability queries for AGC, supported RF
   front-end settings, and SX1262 RX boost. Host-protocol changes are not persisted
   across reboot. (#81)

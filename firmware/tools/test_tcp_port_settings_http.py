@@ -128,7 +128,7 @@ int main(){
  std::cout<<"PASS registered authenticated port form/JSON: typed tuples, validation, checked writes, pending/active and reboot ordering\n";
 }
 '''
-    dependency = FW / '.pio/libdeps/ethermesh_duo_v3/ArduinoJson/src'
+    dependency = FW / '.pio/libdeps/ethermesh_duo/ArduinoJson/src'
     assert (dependency / 'ArduinoJson.h').exists(), 'Use the existing resolved ArduinoJson dependency'
     with tempfile.TemporaryDirectory(prefix='radio-port-http-', dir=os.environ.get('TMPDIR')) as directory:
         cpp = Path(directory) / 'http.cpp'

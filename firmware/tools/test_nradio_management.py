@@ -166,7 +166,7 @@ def build(directory, count):
     assert 'knownConfigFields(obj)' in function(ota,'static bool applyConfigPatch(')
     source=out/'management.cpp';source.write_text(CPP.replace('// PRODUCTION_FUNCTIONS','\n'.join(extracted)))
     dependency=Path(os.environ.get('OPENHOP_ARDUINOJSON_INCLUDE',
-                    str(FW/'.pio/libdeps/ethermesh_duo_v3/ArduinoJson/src')))
+                    str(FW/'.pio/libdeps/ethermesh_duo/ArduinoJson/src')))
     assert (dependency/'ArduinoJson.h').exists(),'real locally resolved ArduinoJson required; no install permitted'
     print('ArduinoJson provenance (read only):',dependency,flush=True)
     exe=out/'management'
