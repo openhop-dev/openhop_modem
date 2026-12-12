@@ -5,7 +5,7 @@ release and its matching firmware assets for installation.
 
 For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openhop_modem/releases).
 
-## [v1.4.5](https://github.com/openhop-dev/openhop_modem/releases/tag/v1.4.5) - 2026-12-11
+## [v1.5.0](https://github.com/openhop-dev/openhop_modem/releases/tag/v1.5.0) - 2026-12-11
 
 ### Added
 

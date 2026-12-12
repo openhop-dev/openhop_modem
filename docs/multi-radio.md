@@ -192,7 +192,7 @@ EIRP; the external PA can produce approximately 30 dBm.
 Build `ethermesh_duo` for ESP32-P4 v3.1–v3.99 (SDK limits 301..399).
 Duo has one target, without a revision suffix. Within the EtherMesh range,
 EtherMesh-1W alone offers both v0.1–v1.99 and v3.1–v3.99 builds. Builds from
-the v1.4.5 source report `v1.4.5-ethermesh_duo`; a source version bump does not
+the v1.5.0 source report `v1.5.0-ethermesh_duo`; a source version bump does not
 regenerate existing prebuilt assets. See
 [P4 silicon profiles](p4-silicon.md). Source profiles do not mean that matching
 assets are already published or selectable in the browser flasher.
