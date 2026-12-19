@@ -110,6 +110,21 @@ static WebUiShared::Model modelCases(){
   RuntimeStats::RadioSnapshot s{};s.id=i;s.label=RadioLayout::at(i).label;s.tcpPort=5055+i;s.present=true;
   s.enabled=bool(mask&(1U<<i));s.ready=s.enabled&&i!=NRADIO_COUNT-1;s.txReady=i==0;s.autoCadEnabled=i%2;
   s.radio.freq_hz=910000000+1000000*i;s.radio.syncword=0x1200+i;s.status.rx_count=11*(i+1);
+#if OPENHOP_GFSK_RX
+  s.rxDiagnostics.lastBusy = {"rx_done", 111, i+10, 0, 0, 0x16, true, false};
+  s.rxDiagnostics.lastInvalid = {"spi_error", 110, 0, 0, -705, 0xFFFF, false, true};
+  s.rxDiagnostics.loraRecovered = i;
+  auto& d=s.rxDiagnostics;
+  d.mode=i==0 ? "GFSK" : s.enabled ? "Error" : "Disabled";
+  d.activity=i==0 ? "Listening" : s.enabled ? "LoRa restore failed" : "Off";
+  if(!i) {
+    d.gfsk=true;d.profile=3;d.activeHz=915000000;d.remainingMs=9135;
+    d.duplex=true;d.sessionRx=7;d.sessionTx=2;d.sessionDrops=1;d.gfskTx=9;
+    d.crcHistory.begin(100);
+    d.crcHistory.record({"gfsk_poll",123,0,0,0,0x40,true,true},3,1,212);
+    d.crcHistory.record({"gfsk_poll",456,0,0,0,0x42,true,false},3,2,335);
+  }
+#endif
   snapshots.push_back(s);ips.push_back(String("192.0.2.")+String(10U+i));
  }
  authorized=false;reads=0;replies=0;handleApiRadios();assert(reads==0&&replies==0);
@@ -121,6 +136,33 @@ static WebUiShared::Model modelCases(){
   assert(e.enabled==snapshots[i].enabled&&e.ready==snapshots[i].ready&&e.txReady==snapshots[i].txReady);
   assert(e.connectedClientIp==ips[i].c_str()&&e.radio.frequencyHz==910000000+1000000*i);
   assert(e.counters.rxPackets==11*(i+1)&&e.radio.syncword==0x1200+i);
+#if OPENHOP_GFSK_RX
+  const auto d=doc[i]["rx_diagnostics"].as<JsonObjectConst>();
+  assert(d["lora_recovered"].is<unsigned>() && d["lora_recovered"]==i);
+  assert(d["last_enter_busy"]["reason"]=="rx_done" && d["last_enter_busy"]["age_ms"]==10+i);
+  assert(d["last_enter_busy"]["irq_valid"]==true && d["last_enter_busy"]["dio1"]==false);
+  assert(d["last_enter_busy"]["flags"]==0x16 && d["last_invalid"]["spi_result"]==-705);
+  assert(d["last_invalid"]["irq_valid"]==false && d["last_invalid"]["flags"]==65535);
+  assert(d["cookie"].isNull() && d["payload"].isNull());
+  const auto op=doc[i]["operating"].as<JsonObjectConst>();
+  assert(op["mode"]==snapshots[i].rxDiagnostics.mode);
+  const auto history=d["crc_history"].as<JsonArrayConst>();
+  assert(!history.isNull() && history.size()==(i?0u:2u));
+  if(i){assert(op["active_frequency_hz"].isNull() && op["session"].isNull());}
+  else {
+   assert(op["activity"]=="Listening" && op["active_frequency_hz"]==915000000);
+   assert(doc[i]["radio"]["frequency_hz"]==910000000 && op["session"]["remaining_ms"]==9135);
+   assert(op["session"]["profile"]==3 && op["session"]["duplex"]==true);
+   assert(op["session"]["rx"]==7 && op["session"]["tx"]==2 && op["session"]["drops"]==1);
+   assert(d["gfsk_tx"]==9 && history[0]["sequence"]==2 && history[1]["sequence"]==1);
+   assert(history[0]["edge_delta"]==123 && history[0]["flags"]==66 && history[0]["dio1"]==false);
+   assert(history[1]["from_entry"]==true && history[1]["edge_delta"]==112 && history[1]["at_ms"]==123);
+   assert(history[1]["mode"]=="GFSK" && history[1]["profile"]==3 && history[1]["spi_result"]==0);
+   assert(history[1]["irq_valid"]==true && history[1]["rssi"].isNull() && history[1]["length"].isNull());
+  }
+#else
+  assert(doc[i]["rx_diagnostics"].isNull() && doc[i]["operating"].isNull());
+#endif
   assert(e.radio.state==(i==0?"RX/Idle":i==NRADIO_COUNT-1?"Error":"Disabled"));
  }
  const auto firstIP=ips.front();std::swap(ips.front(),ips.back());WebUiShared::Model swapped;populateRadioModels(swapped);
@@ -129,6 +171,34 @@ static WebUiShared::Model modelCases(){
  assert(disconnected.radios.back().connectedClientIp.empty()&&!disconnected.radios.front().connectedClientIp.empty());
  model.capabilities.radioSelection=true;model.capabilities.writableManagement=true;model.capabilities.radio=true;
  model.connectedClientIp="203.0.113.254";
+#if OPENHOP_GFSK_RX
+ for(bool single:{false,true}) {
+  auto view=model;
+  if(single){view.radios.resize(1);view.radio=view.radios.front().radio;}
+  const auto dashboard=WebUiShared::renderRootPage(view);
+  const auto stats=WebUiShared::renderStatsPage(view);
+  if(single) {
+   assert(dashboard.find("Current connection")!=std::string::npos);
+   assert(dashboard.find("<strong>Radio mode</strong>")<dashboard.find("class='chips'"));
+   assert(dashboard.find("<h3>Radio status") == std::string::npos);
+   assert(stats.find("<h3>Radio</h3><div class='grid'>")!=std::string::npos);
+  } else {
+   assert(dashboard.find("class='kv radio-status'")!=std::string::npos);
+   assert(stats.find("<h3>Radio endpoints</h3>")!=std::string::npos);
+  }
+  assert(stats.find("<h3>Counters</h3><div class='grid'>")<stats.find("<h3>Network</h3>"));
+  assert(stats.find("<h3>Network</h3>")<stats.find("<details class='radio-endpoint' data-gfsk"));
+  assert(stats.find("<details class='radio-endpoint' data-gfsk")!=std::string::npos);
+  for(const auto* page:{&dashboard,&stats}) {
+   assert(page->find("GFSK (GDFU profile)")!=std::string::npos && page->find("Listening")!=std::string::npos);
+   assert(page->find("915.000 MHz")!=std::string::npos);
+   assert(stats.find("Duplex")!=std::string::npos && stats.find("9.1 s")!=std::string::npos);
+  }
+  assert(dashboard.find("0x0042")==std::string::npos && dashboard.find("/api/radios")!=std::string::npos);
+  assert(stats.find("0x0042")<stats.find("0x0040") && stats.find("0x0040")!=std::string::npos);
+  assert(stats.find("Saved LoRa")!=std::string::npos && stats.find("910.000 MHz")!=std::string::npos);
+ }
+#endif
  const auto html=WebUiShared::renderRootPage(model);
  for(unsigned i=0;i<NRADIO_COUNT;++i){
   const auto field="name='rf"+std::to_string(i)+"' value='1'";
@@ -154,6 +224,8 @@ int main(int argc,char**argv){
 def build(directory, count):
     out=Path(directory);out.mkdir(parents=True,exist_ok=True)
     include,flags=prepare_headers(out,count,1|(1<<(count-1)))
+    if os.environ.get('OPENHOP_TEST_RX_DIAGNOSTICS') == '1':
+        flags.append('-DOPENHOP_GFSK_RX=1')
     ota=(FW/'src/ota_manager.cpp').read_text()
     signatures=('static void saveRadioSelection(', 'static void handleRadioSave(', 'static void handleApiRadiosPost(', 'static bool knownConfigFields(', 'static void populateRadioModels(', 'static void handleApiRadios(')
     extracted=[]

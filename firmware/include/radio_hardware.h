@@ -1,6 +1,7 @@
 #pragma once
 #include <RadioLib.h>
 #include "radio_layout.h"
+#include "protocol.h"
 
 // Preserve OpenHop's preamble-aware receive mask and SX126x patch on every chip.
 class OpenHopSX1262 : public SX1262 {
@@ -11,6 +12,19 @@ public:
     struct IrqSample { int16_t spiResult; uint16_t flags; bool valid; };
     IrqSample readIrqChecked();
     bool dio1Asserted();
+#if OPENHOP_GFSK_RX
+    // begin()/beginFSK() reset the silicon but not RadioLib's frequency cache.
+    void invalidateCalibration() { freqMHz = 0; }
+    bool beginGfskRx(float tcxo);
+    bool readPendingFifo(uint8_t* payload, uint8_t& length, uint8_t* gfskRssi);
+    bool armGfskRx();
+#if OPENHOP_GFSK_TX
+    bool stageGfskTx(const uint8_t* data, size_t len);
+    bool launchGfskTx();
+    bool confirmGfskRx();
+#endif
+    bool readGfsk(uint8_t (&payload)[MAX_LORA_PAYLOAD], uint8_t& length, uint8_t& rssiSync);
+#endif
 private:
     static int16_t strictIrqStatus(uint8_t status);
 };

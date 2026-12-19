@@ -3,6 +3,9 @@
 #include <Arduino.h>
 #include "protocol.h"
 #include "runtime_stats_values.h"
+#if OPENHOP_GFSK_RX
+#include "rx_diagnostics.h"
+#endif
 #if defined(BOARD_STATION_G2) || defined(BOARD_STATION_G3)
 #include "environment_sensor.h"
 #endif
@@ -49,6 +52,9 @@ struct RadioSnapshot {
     bool standby = false;
     bool busy = false;
     bool autoCadEnabled = false;
+#if OPENHOP_GFSK_RX
+    RxDiagnostics rxDiagnostics;
+#endif
     RadioConfig radio = {};
     StatusResp status = {};
 };

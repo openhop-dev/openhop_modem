@@ -99,6 +99,75 @@ const char* managementLayoutCss() {
            "@media(max-width:480px){.summary p{grid-template-columns:minmax(0,1fr)}}";
 }
 
+#if OPENHOP_GFSK_RX
+// Use only the cached per-owner snapshot. Saved LoRa settings are not
+// observations of the current GFSK frequency.
+std::string operatingText(const RxDiagnostics& d) {
+    std::string text = d.gfsk ? "GFSK (GDFU profile)" : htmlEscape(d.mode);
+    text += " &middot; " + htmlEscape(d.activity);
+    if (d.activeHz) text += " &middot; " + fixed(d.activeHz / 1e6, 3) + " MHz";
+    return text;
+}
+
+std::string liveMode(const RadioEndpointModel& e) {
+    return "<span data-mode='" + number(e.id) + "'>" + operatingText(e.rxDiagnostics) + "</span>";
+}
+
+// Never reload the settings form. Poll serially, and stop while hidden.
+constexpr char modeRefresh[] = R"HTML(<script>(()=>{
+const rows=document.querySelectorAll('[data-mode]');
+async function refresh(){
+  if(document.hidden){setTimeout(refresh,3000);return;}
+  const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),4000);
+  try{
+    const res=await fetch('/api/radios',{cache:'no-store',signal:ctrl.signal});
+    if(!res.ok)throw Error();
+    const radios=await res.json();
+    for(const el of rows){
+      const op=radios.find(r=>String(r.id)===el.dataset.mode)?.operating;
+      if(!op)throw Error();
+      const mode=op.session?'GFSK (GDFU profile)':op.mode;
+      const freq=op.active_frequency_hz?' · '+(op.active_frequency_hz/1e6).toFixed(3)+' MHz':'';
+      el.textContent=mode+' · '+op.activity+freq;
+    }
+  }catch{for(const el of rows)el.textContent='Status unavailable · retrying';}
+  finally{clearTimeout(timer);setTimeout(refresh,3000);}
+}
+if(rows.length)setTimeout(refresh,3000);
+})();</script>)HTML";
+
+void appendGfskStats(std::string& body, const RadioEndpointModel& e) {
+    const auto& d = e.rxDiagnostics;
+    if (!e.enabled) return;
+    body += "<details class='radio-endpoint' data-gfsk='" + number(e.id) + "'><summary>";
+    body += htmlEscape(e.label) + " GFSK diagnostics</summary><div class='inside'>";
+    if (d.gfsk) {
+        body += d.duplex ? "Duplex" : "RX only";
+        body += " &middot; Lease: " + fixed(d.remainingMs / 1000.0, 1) + " s left";
+        body += "<p>Session: " + number(d.sessionRx) + " RX / " + number(d.sessionTx) +
+                " local TX / " + number(d.sessionDrops) + " drops</p>";
+    }
+    body += "<p>Since boot: " + number(d.gfskDelivered) + " RX / " + number(d.gfskTx) +
+            " local TX / " + number(d.gfskDrops) + " drops / " + number(d.gfskCrc) + " PHY CRC errors</p>";
+    body += "<p class='m'>CRC rejects also count as drops. Local TX does not confirm an ACK.</p>";
+    body += "<p>Low-DIO RX: " + number(d.loraRecovered) + " LoRa / " + number(d.gfskRecovered) +
+            " GFSK &middot; Invalid IRQ: " + number(d.invalidReads) + " &middot; DIO mismatches: " + number(d.dioMismatch) + "</p>";
+    body += "<strong>Recent GFSK CRC events</strong>";
+    if (!d.crcHistory.count) body += "<p class='m'>No CRC events since boot.</p>";
+    for (unsigned i = 0; i < d.crcHistory.count; ++i) {
+        const auto& ev = d.crcHistory.newest(i);
+        char flags[8];
+        std::snprintf(flags, sizeof(flags), "0x%04X", unsigned(ev.flags));
+        body += "<p>#" + number(ev.sequence) + " at " + number(ev.atMs) + " ms &middot; Profile " + number(ev.profile);
+        body += " &middot; IRQ " + std::string(flags) + (ev.valid ? "" : " invalid");
+        body += ev.dio1 ? " &middot; DIO1 high" : " &middot; DIO1 low";
+        body += " &middot; SPI " + number(ev.spiResult) + " &middot; " + number(ev.edgeDelta);
+        body += ev.fromEntry ? " interrupts since entry</p>" : " interrupts since prior CRC</p>";
+    }
+    body += "</div></details>";
+}
+#endif
+
 std::string radioEndpointsHtml(const Model& m, bool detailed = false) {
     if (m.radios.size() < 2) return "";
     std::string out = detailed ? "<h3>Radio endpoints</h3>" : "<h3>Radio status</h3><div class='grid'>";
@@ -106,7 +175,11 @@ std::string radioEndpointsHtml(const Model& m, bool detailed = false) {
         if (!detailed) {
             out += "<div class='kv radio-status'><span class='k'>" + htmlEscape(endpoint.label) +
                    " &mdash; TCP " + number(endpoint.tcpPort) + "</span><span class='v'>" +
+#if OPENHOP_GFSK_RX
+                   liveMode(endpoint) +
+#else
                    (!endpoint.enabled ? "Disabled" : endpoint.ready ? htmlEscape(endpoint.radio.state) : "Initialization failed (Not ready)") +
+#endif
                    "</span><div class='m'>Client: " +
                    (endpoint.connectedClientIp.empty() ? "none" : htmlEscape(endpoint.connectedClientIp)) +
                    "</div><div class='m'>TX configuration: " +
@@ -114,9 +187,17 @@ std::string radioEndpointsHtml(const Model& m, bool detailed = false) {
             continue;
         }
         out += "<details class='radio-endpoint' open><summary>" + htmlEscape(endpoint.label) + " &mdash; TCP " + number(endpoint.tcpPort) + "</summary><div class='inside grid'>";
-        appendKv(out, "State", !endpoint.enabled ? "Disabled" : endpoint.ready ? htmlEscape(endpoint.radio.state) : "Initialization failed (Not ready)");
+#if OPENHOP_GFSK_RX
+        if (endpoint.enabled) appendKv(out, "State", operatingText(endpoint.rxDiagnostics));
+        else
+#endif
+            appendKv(out, "State", !endpoint.enabled ? "Disabled" : endpoint.ready ? htmlEscape(endpoint.radio.state) : "Initialization failed (Not ready)");
         appendKv(out, "Client", endpoint.connectedClientIp.empty() ? "none" : htmlEscape(endpoint.connectedClientIp));
-        appendKv(out, "Frequency", fixed(endpoint.radio.frequencyHz / 1000000.0, 3) + " MHz");
+#if OPENHOP_GFSK_RX
+        if (endpoint.enabled && endpoint.rxDiagnostics.gfsk) appendKv(out, "Saved LoRa frequency", fixed(endpoint.radio.frequencyHz / 1000000.0, 3) + " MHz");
+        else
+#endif
+            appendKv(out, "Frequency", fixed(endpoint.radio.frequencyHz / 1000000.0, 3) + " MHz");
         appendKv(out, "Bandwidth", fixed(endpoint.radio.bandwidthHz / 1000.0, 1) + " kHz");
         appendKv(out, "Spreading factor", "SF" + number(endpoint.radio.spreadingFactor));
         appendKv(out, "TX configuration", endpoint.txReady ? "Valid" : "Not ready");
@@ -224,6 +305,9 @@ std::string renderRootPage(const Model& m) {
     body += "<p><strong>IP</strong> " + ip + "</p><p><strong>Interface</strong> " + htmlEscape(m.network.interfaceName) + "</p>";
     if (m.radios.size() < 2) {
         body += "<p><strong>Current connection</strong> " + (m.connectedClientIp.empty() ? "none" : htmlEscape(m.connectedClientIp)) + "</p>";
+#if OPENHOP_GFSK_RX
+        if (!m.radios.empty()) body += "<p><strong>Radio mode</strong>" + liveMode(m.radios.front()) + "</p>";
+#endif
     }
     if (m.capabilities.ethernet) {
         body += "<p><strong>Link</strong> " + display(m.network.linkState) + "</p><p><strong>MAC</strong> " + display(m.network.mac) + "</p><p><strong>TCP status</strong> " + display(m.network.tcpStatus) + "</p>";
@@ -231,6 +315,9 @@ std::string renderRootPage(const Model& m) {
     body += "<div class='chips'><span class='chip'>" + std::string(m.config.tcpTokenSet ? "openHop protected" : "openHop open") + "</span><span class='chip'>" + std::string(m.config.useStaticIp ? "Static network saved" : "DHCP mode") + "</span></div><p class='m'><a href='/stats'>View stats page</a></p></div>";
 
     body += radioEndpointsHtml(m);
+#if OPENHOP_GFSK_RX
+    if (!m.radios.empty()) body += modeRefresh;
+#endif
 
     if (m.capabilities.httpFirmwareUpload && m.capabilities.updateAvailable) {
         body += "<details open><summary>OTA Update</summary><div class='inside'><p>Upload an app-only <code>firmware.bin</code> over the LAN.</p><form method='POST' action='/update' enctype='multipart/form-data'><input type='file' name='firmware' accept='.bin' required><br><button type='submit'>Upload firmware.bin</button></form><p class='m cli-alternative'>CLI alternative: <code class='cli-example'>curl -u admin:&lt;password&gt; &#92;&#10;  -F firmware=@firmware.bin &#92;&#10;  http://" + host + (m.capabilities.mdns ? ".local" : "") + "/update</code></p></div></details>";
@@ -385,8 +472,16 @@ std::string renderStatsPage(const Model& m) {
     // The legacy primary projection can be Error when RF1 is disabled normally.
     if (m.radios.size() < 2 && m.capabilities.radio && m.radio.available) {
         body += "<h3>Radio</h3><div class='grid'>";
-        appendKv(body, "State", htmlEscape(m.radio.state));
-        appendKv(body, "Frequency", fixed(m.radio.frequencyHz / 1000000.0, 3) + " MHz");
+#if OPENHOP_GFSK_RX
+        if (!m.radios.empty()) appendKv(body, "State", operatingText(m.radios.front().rxDiagnostics));
+        else
+#endif
+            appendKv(body, "State", htmlEscape(m.radio.state));
+#if OPENHOP_GFSK_RX
+        if (!m.radios.empty() && m.radios.front().rxDiagnostics.gfsk) appendKv(body, "Saved LoRa frequency", fixed(m.radio.frequencyHz / 1000000.0, 3) + " MHz");
+        else
+#endif
+            appendKv(body, "Frequency", fixed(m.radio.frequencyHz / 1000000.0, 3) + " MHz");
         appendKv(body, "Bandwidth", fixed(m.radio.bandwidthHz / 1000.0, 1) + " kHz");
         appendKv(body, "Spreading factor", "SF" + number(m.radio.spreadingFactor));
         appendKv(body, "Coding rate", "4/" + number(m.radio.codingRate));
@@ -404,7 +499,19 @@ std::string renderStatsPage(const Model& m) {
     if (m.capabilities.heltecV43Controls) appendKv(body, "Heltec V4.3 external LNA", m.config.heltecV43ExternalLnaEnabled ? "Enabled" : "Bypassed");
     appendKv(body, "Gateway", display(m.network.gateway, "none")); appendKv(body, "Subnet", display(m.network.subnet, "none")); appendKv(body, "DNS 1", display(m.network.dns1, "none")); appendKv(body, "DNS 2", display(m.network.dns2, "none"));
     for (const auto& route : m.network.dhcpRoutes) appendKv(body, "DHCP route", route);
-    body += "</div></body></html>";
+    body += "</div>";
+#if OPENHOP_GFSK_RX
+    for (const auto& e : m.radios) appendGfskStats(body, e);
+    // Keep the native disclosure open across the existing Stats refresh.
+    if (!m.radios.empty()) body += R"HTML(<script>
+for(const el of document.querySelectorAll('[data-gfsk]')){
+  const key='gfsk.'+el.dataset.gfsk;
+  try{el.open=sessionStorage.getItem(key)==='1';}catch{}
+  el.ontoggle=()=>{try{sessionStorage.setItem(key,el.open?'1':'0');}catch{}};
+}
+</script>)HTML";
+#endif
+    body += "</body></html>";
     return body;
 }
 
@@ -425,6 +532,62 @@ std::string renderRadioJson(const Model& m) {
     return out + "}";
 }
 
+#if OPENHOP_GFSK_RX
+static std::string rxObservationJson(const RxObservation& s) {
+    return "{\"reason\":" + quote(s.reason) + ",\"at_ms\":" + number(s.atMs) +
+        ",\"age_ms\":" + number(s.ageMs) + ",\"bound_ms\":" + number(s.boundMs) +
+        ",\"spi_result\":" + number(s.spiResult) + ",\"flags\":" + number(s.flags) +
+        ",\"irq_valid\":" + boolean(s.valid) + ",\"dio1\":" + boolean(s.dio1) + "}";
+}
+static std::string operatingJson(const RxDiagnostics& d) {
+    std::string out = "{\"mode\":" + quote(d.mode) + ",\"activity\":" + quote(d.activity);
+    out += ",\"active_frequency_hz\":" + (d.activeHz ? number(d.activeHz) : "null");
+    out += ",\"session\":";
+    if (!d.gfsk) return out + "null}";
+    out += "{\"profile\":" + number(d.profile) + ",\"duplex\":" + boolean(d.duplex);
+    out += ",\"remaining_ms\":" + number(d.remainingMs) + ",\"rx\":" + number(d.sessionRx);
+    out += ",\"tx\":" + number(d.sessionTx) + ",\"drops\":" + number(d.sessionDrops);
+    return out + "}}";
+}
+
+static void appendCrcHistory(std::string& out, const GfskCrcHistory& history) {
+    out += ",\"crc_history\":[";
+    for (unsigned i = 0; i < history.count; ++i) {
+        const auto& e = history.newest(i);
+        if (i) out += ',';
+        out += "{\"sequence\":" + number(e.sequence) + ",\"at_ms\":" + number(e.atMs);
+        out += ",\"mode\":\"GFSK\",\"profile\":" + number(e.profile);
+        out += ",\"flags\":" + number(e.flags) + ",\"dio1\":" + boolean(e.dio1);
+        out += ",\"irq_valid\":" + boolean(e.valid) + ",\"spi_result\":" + number(e.spiResult);
+        out += ",\"edge_delta\":" + number(e.edgeDelta) + ",\"from_entry\":" + boolean(e.fromEntry) + "}";
+    }
+    out += ']';
+}
+
+static std::string rxDiagnosticsJson(const RxDiagnostics& d) {
+    std::string out = "{\"now_ms\":" + number(d.nowMs);
+    out += ",\"last\":" + rxObservationJson(d.last);
+    out += ",\"last_enter_busy\":" + rxObservationJson(d.lastBusy);
+    out += ",\"last_invalid\":" + rxObservationJson(d.lastInvalid);
+    out += ",\"last_recovery\":" + rxObservationJson(d.lastRecovery);
+    out += ",\"fifo_exhausted\":" + number(d.fifoExhausted);
+    out += ",\"gfsk\":" + boolean(d.gfsk) + ",\"pending\":" + boolean(d.pending);
+    out += ",\"last_lora_ms\":" + number(d.lastLoRaMs);
+    out += ",\"edges\":" + number(d.edges) + ",\"invalid_reads\":" + number(d.invalidReads);
+    out += ",\"enter_busy\":" + number(d.enterBusy) + ",\"stale_clears\":" + number(d.staleClears);
+    out += ",\"dio_mismatch\":" + number(d.dioMismatch) + ",\"fifo_retries\":" + number(d.fifoRetries);
+    out += ",\"rx_rearms\":" + number(d.rxRearms) + ",\"rearm_failures\":" + number(d.rearmFailures);
+    out += ",\"lora_recovered\":" + number(d.loraRecovered);
+    out += ",\"gfsk_recovered\":" + number(d.gfskRecovered);
+    out += ",\"gfsk_delivered\":" + number(d.gfskDelivered);
+    out += ",\"gfsk_crc\":" + number(d.gfskCrc) + ",\"gfsk_drops\":" + number(d.gfskDrops);
+    out += ",\"restore_ok\":" + number(d.restoreOk) + ",\"restore_failed\":" + number(d.restoreFailed);
+    out += ",\"gfsk_tx\":" + number(d.gfskTx);
+    appendCrcHistory(out, d.crcHistory);
+    return out + "}";
+}
+#endif
+
 std::string renderRadiosJson(const Model& m) {
     std::string out = "[";
     for (size_t i = 0; i < m.radios.size(); ++i) {
@@ -442,6 +605,10 @@ std::string renderRadiosJson(const Model& m) {
         out += ",\"busy\":" + boolean(endpoint.busy);
         out += ",\"connected_client_ip\":" + nullableString(endpoint.connectedClientIp);
         out += ",\"radio\":" + renderRadioJson(view);
+#if OPENHOP_GFSK_RX
+        out += ",\"operating\":" + operatingJson(endpoint.rxDiagnostics);
+        out += ",\"rx_diagnostics\":" + rxDiagnosticsJson(endpoint.rxDiagnostics);
+#endif
         out += ",\"counters\":" + renderCountersJson(view) + "}";
     }
     return out + "]";

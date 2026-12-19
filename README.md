@@ -158,6 +158,19 @@ radio. Hosts should probe capabilities instead of inferring them from versions.
 payloads are limited to 255 bytes; RX frames also carry six metadata bytes.
 Local TX completion is not acknowledgment from a distant peer.
 
+### GDFU on EtherMesh-1W
+
+Modem v1.6.0 adds temporary [GFSK packet sessions](docs/protocol.md#gfsk-packet-sessions)
+for 915 MHz GDFU. LoRa remains the default. Use a compatible host for target
+selection and firmware validation. Discovery needs only RX; transfers require
+an explicit duplex session. For TCP transfers set a token on the modem and its
+controller. The Ethernet listener now enforces saved tokens even at startup.
+
+Choose the [correct P4 image](docs/p4-silicon.md) for your silicon revision.
+The [radio API](API.md#get-apiradios) distinguishes active mode and frequency
+from the saved LoRa settings. This feature updates a remote target, not the
+modem itself.
+
 <a id="project-layout"></a>
 <a id="firmware-asset-builds"></a>
 <a id="asset-update-pr-authentication"></a>
