@@ -241,6 +241,9 @@ static void populateRadioModels(WebUiShared::Model& model) {
         endpoint.counters.crcErrors = snap.status.crc_errors;
         endpoint.counters.lastRssiDbm = snap.status.last_rssi;
         endpoint.counters.lastSnrDb = snap.status.last_snr / 10.0f;
+#if OPENHOP_GFSK_RX
+        endpoint.rxDiagnostics = snap.rxDiagnostics;
+#endif
         endpoint.counters.noiseFloorDbm = snap.status.noise_floor_x10 / 10.0f;
         model.radios.push_back(endpoint);
     }

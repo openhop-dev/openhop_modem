@@ -46,32 +46,44 @@ bool RadioRuntime::begin() {
                      10, 8, h.use_dio3_tcxo ? h.tcxo_voltage : 0.0f) != RADIOLIB_ERR_NONE)
         return false;
     initialized_ = true;
-    if (h.rf_switch.dio2_as_rf_switch && chip().setDio2AsRfSwitch(true) != RADIOLIB_ERR_NONE) {
-        fault(); return false;
-    }
-    if (h.rf_switch.rx_pin >= 0 || h.rf_switch.tx_pin >= 0)
-        chip().setRfSwitchPins(h.rf_switch.rx_pin >= 0 ? (uint32_t)h.rf_switch.rx_pin : RADIOLIB_NC,
-                              h.rf_switch.tx_pin >= 0 ? (uint32_t)h.rf_switch.tx_pin : RADIOLIB_NC);
-    if (h.sx126x_current_limit_ma > 0 && chip().setCurrentLimit(h.sx126x_current_limit_ma) != RADIOLIB_ERR_NONE) {
-        fault(); return false;
-    }
-    if (h.sx126x_rx_boosted_gain && setBoost(true, false).outcome != RxBoostControl::Outcome::Applied) {
-        fault(); return false;
-    }
-    if (h.sx126x_register_patch && chip().applyRegisterPatch08B5() != RADIOLIB_ERR_NONE) {
-        fault(); return false;
-    }
+    if (!applyBoardOptions(h.sx126x_rx_boosted_gain, false)) { fault(); return false; }
     optionsReady_ = true;
     // Bind terminal IRQ ownership even if the boot preset fails. A later
     // successful host configuration must not recover into a receiver with no ISR.
-    irqOwners[id_] = this;
-    chip().setDio1Action(irqThunks[id_]);
+    bindIrq();
     if (!applyConfig(config_)) return false;
     if (!startReceive()) return false;
     agcSchedule_.recordAttempt(millis());
     return true;
 }
+void RadioRuntime::bindIrq() {
+    irqOwners[id_] = this;
+    chip().setDio1Action(irqThunks[id_]);
+}
+bool RadioRuntime::applyBoardOptions(bool boost, bool forceGain) {
+    const BoardConfig& h = *descriptor_.hardware;
+    if (h.rf_switch.dio2_as_rf_switch && chip().setDio2AsRfSwitch(true) != RADIOLIB_ERR_NONE) {
+        return false;
+    }
+    if (h.rf_switch.rx_pin >= 0 || h.rf_switch.tx_pin >= 0)
+        chip().setRfSwitchPins(h.rf_switch.rx_pin >= 0 ? (uint32_t)h.rf_switch.rx_pin : RADIOLIB_NC,
+                              h.rf_switch.tx_pin >= 0 ? (uint32_t)h.rf_switch.tx_pin : RADIOLIB_NC);
+    if (h.sx126x_current_limit_ma > 0 && chip().setCurrentLimit(h.sx126x_current_limit_ma) != RADIOLIB_ERR_NONE) {
+        return false;
+    }
+    // Reinitializing a borrowed chip must also restore an explicitly low gain.
+    if ((boost || forceGain) && setBoost(boost, false).outcome != RxBoostControl::Outcome::Applied) {
+        return false;
+    }
+    if (h.sx126x_register_patch && chip().applyRegisterPatch08B5() != RADIOLIB_ERR_NONE) {
+        return false;
+    }
+    return true;
+}
 bool RadioRuntime::applyConfig(const RadioConfig& cfg) {
+#if OPENHOP_GFSK_RX
+    if (gfsk_.mode != Mode::LoRa) return false;
+#endif
     txReady_ = false; // invalidate before *any* hardware mutation
     ready_ = false;
     configApplied_ = false;
@@ -113,11 +125,23 @@ bool RadioRuntime::applyConfig(const RadioConfig& cfg) {
     return true;
 }
 bool RadioRuntime::startReceive() {
+#if OPENHOP_GFSK_RX
+    if (gfsk_.mode != Mode::LoRa) return false;
+    resetRxPoll();
+#endif
     if (!present() || !initialized_ || !optionsReady_ || !configApplied_) return false;
     if (standby_) { frontEnd_->prepareStandby(); return true; }
     frontEnd_->prepareReceive();
     irqPending_ = false;
-    if (chip().startReceive() != RADIOLIB_ERR_NONE) { fault(); return false; }
+    if (chip().startReceive() != RADIOLIB_ERR_NONE) {
+#if OPENHOP_GFSK_RX
+        ++rxDiag_.rearmFailures;
+#endif
+        fault(); return false;
+    }
+#if OPENHOP_GFSK_RX
+    ++rxDiag_.rxRearms;
+#endif
     ready_ = true;
     rxActivity_ = rxHeader_ = false;
     return true;
@@ -156,15 +180,174 @@ void RadioRuntime::receivePacket() {
     if (chip().readData(payload + 6,len) != RADIOLIB_ERR_NONE) {
         ++counters_.crc_errors; startReceive(); return;
     }
+    publishLoRa(payload, len);
+}
+void RadioRuntime::publishLoRa(uint8_t* payload, size_t len) {
     int16_t rssi = (int16_t)chip().getRSSI();
     int16_t snr = (int16_t)(chip().getSNR() * 10.0f);
     memcpy(payload, &rssi, 2); memcpy(payload + 2, &snr, 2); memcpy(payload + 4, &rssi, 2);
     ++counters_.rx_count; counters_.last_rssi = rssi; counters_.last_snr = snr;
     lastPacketMs_ = millis();
+#if OPENHOP_GFSK_RX
+    rxDiag_.lastLoRaMs = lastPacketMs_;
+#endif
     if (hooks_.event) hooks_.event(id_, CMD_RX_PACKET, payload, 6 + len);
     startReceive();
 }
+#if OPENHOP_GFSK_RX
+RxDiagnostics RadioRuntime::rxDiagnostics() const {
+    auto out = rxDiag_;
+    out.nowMs = millis();
+    out.edges = irqCount_;
+    out.pending = irqPending_;
+    out.gfsk = gfsk_.mode == Mode::GfskRx;
+    if (!enabled_) {
+        out.mode = "Disabled"; out.activity = "Off";
+    } else if (!present()) {
+        out.mode = "Unavailable"; out.activity = "No radio";
+    } else if (gfsk_.restoring) {
+        out.mode = "Restoring LoRa"; out.activity = "Reinitializing";
+    } else if (gfsk_.mode == Mode::RestoreFault) {
+        out.mode = "Error"; out.activity = "LoRa restore failed";
+    } else if (!ready_) {
+        out.mode = "Error";
+        out.activity = !optionsReady_ ? "Initialization failed" :
+                       !configApplied_ ? "Configuration failed" : "RX not ready";
+    } else if (out.gfsk) {
+        out.mode = "GFSK"; out.activity = "Listening";
+        out.activeHz = 915000000;
+        out.profile = profile915;
+        out.remainingMs = gfskRemainingMs(out.nowMs);
+        out.sessionRx = out.gfskDelivered - gfsk_.rxBase;
+        out.sessionTx = out.gfskTx - gfsk_.txBase;
+        out.sessionDrops = out.gfskDrops - gfsk_.dropBase;
+#if OPENHOP_GFSK_TX
+        out.duplex = gfskTx_.allowed;
+        if (gfskTx_.air) out.activity = "Transmitting";
+        else if (gfskTx_.queued) out.activity = "TX queued";
+#endif
+    } else if (standby_ && operation_ == Operation::Idle) {
+        out.mode = "Standby"; out.activity = "Suspended";
+    } else {
+        out.mode = "LoRa";
+        out.activeHz = config_.freq_hz;
+        switch (operation_) {
+        case Operation::Idle: out.activity = "RX / Idle"; break;
+        case Operation::Tx: out.activity = "Transmitting"; break;
+        case Operation::Cad: case Operation::AutoCad: out.activity = "CAD"; break;
+        case Operation::Backoff: out.activity = "Backoff"; break;
+        }
+    }
+    return out;
+}
+
+OpenHopSX1262::IrqSample RadioRuntime::readRxIrq(bool asserted) {
+    const auto s = chip().readIrqChecked();
+    auto& obs = rxDiag_.last;
+    obs = {gfsk_.mode == Mode::GfskRx ? "gfsk_poll" : "lora_poll", millis(), 0, 0,
+           s.spiResult, s.flags, s.valid, asserted};
+    if (!s.valid) {
+        rxCandidate_ = 0;
+        obs.reason = s.spiResult ? "spi_error" : "invalid_flags";
+        ++rxDiag_.invalidReads;
+        rxDiag_.lastInvalid = obs;
+    } else {
+        const uint16_t mask = gfsk_.mode == Mode::GfskRx ?
+            RADIOLIB_SX126X_IRQ_RX_DONE | RADIOLIB_SX126X_IRQ_CRC_ERR | RADIOLIB_SX126X_IRQ_TIMEOUT :
+            RADIOLIB_SX126X_IRQ_RX_DONE;
+        if (asserted != bool(s.flags & mask)) ++rxDiag_.dioMismatch;
+        if (rxCandidate_ != s.flags) rxCandidate_ = 0;
+        if (asserted || retryFlags_ != s.flags) fifoFailures_ = 0;
+    }
+    return s;
+}
+
+bool RadioRuntime::guardBusy(const char* reason, uint32_t bound) {
+    auto& obs = rxDiag_.last;
+    if (strcmp(guardReason_, reason)) {
+        guardReason_ = reason;
+        guardSinceMs_ = obs.atMs;
+    }
+    obs.reason = reason;
+    obs.ageMs = obs.atMs - (bound ? rxActivityMs_ : guardSinceMs_);
+    obs.boundMs = bound;
+    return true;
+}
+
+void RadioRuntime::resetRxPoll() {
+    rxCandidate_ = retryFlags_ = 0;
+    fifoFailures_ = 0;
+    rxPollMs_ = millis();
+    guardReason_ = "none";
+}
+
+// At most three copy attempts per unchanged orphan. An unreadable FIFO is
+// not permission to reset the chip or discard a pending RX_DONE. A real
+// DIO, a different valid IRQ or a fresh RX arm permits progress again.
+bool RadioRuntime::copyPending(uint16_t flags, uint8_t* payload, uint8_t& length, uint8_t* gfskRssi) {
+    constexpr uint8_t limit = 3;
+    if (fifoFailures_ >= limit) return false;
+    if (!chip().readPendingFifo(payload, length, gfskRssi)) {
+        ++rxDiag_.fifoRetries;
+        retryFlags_ = flags;
+        if (++fifoFailures_ == limit) ++rxDiag_.fifoExhausted;
+        return false;
+    }
+    const auto final = readRxIrq(chip().dio1Asserted());
+    if (!final.valid || final.flags != flags || rxDiag_.last.dio1) return false;
+    rxDiag_.lastRecovery = rxDiag_.last;
+    rxDiag_.lastRecovery.reason = gfskRssi ? "gfsk_low_dio" : "lora_low_dio";
+    return true;
+}
+
+// DIO1 is a wake-up hint for RX. A valid RX_DONE is latched until serviced,
+// even when DIO1 stays low. Require two coherent observations on separate
+// passes in that case. No spin, no reset and no timeout-based permission.
+uint16_t RadioRuntime::pollRx(bool asserted, bool notified, bool gfsk) {
+    const uint32_t now = millis();
+    const uint32_t interval = rxCandidate_ ? 2U : (gfsk ? 10U : 20U);
+    if (!asserted && !notified && uint32_t(now - rxPollMs_) < interval) return 0;
+    const auto sample = readRxIrq(asserted);
+    const uint16_t flags = sample.flags;
+    if (!sample.valid || asserted) {
+        rxCandidate_ = 0;
+        rxPollMs_ = now;
+        return sample.valid ? flags : 0;
+    }
+    constexpr uint16_t done = RADIOLIB_SX126X_IRQ_RX_DONE;
+    constexpr uint16_t errors = RADIOLIB_SX126X_IRQ_CRC_ERR | RADIOLIB_SX126X_IRQ_TIMEOUT;
+    constexpr uint16_t lora = done | RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED |
+        RADIOLIB_SX126X_IRQ_HEADER_VALID | RADIOLIB_SX126X_IRQ_HEADER_ERR | RADIOLIB_SX126X_IRQ_CRC_ERR;
+    const bool terminal = gfsk ? (flags && !(flags & ~(done | errors))) :
+                                 ((flags & done) && !(flags & ~lora));
+    if (!terminal || rxCandidate_ != flags) {
+        rxCandidate_ = terminal ? flags : 0;
+        rxPollMs_ = now;
+        return 0;
+    }
+    if (uint32_t(now - rxPollMs_) < 2U) return 0;
+    rxCandidate_ = 0;
+    rxPollMs_ = now;
+    return flags;
+}
+
+void RadioRuntime::recoverLoRa(uint16_t flags) {
+    // Match RadioLib's explicit-header integrity rule: an older header error
+    // can coexist with a valid header. Never publish a CRC-failed packet.
+    const bool corrupt = (flags & RADIOLIB_SX126X_IRQ_CRC_ERR) ||
+        ((flags & RADIOLIB_SX126X_IRQ_HEADER_ERR) && !(flags & RADIOLIB_SX126X_IRQ_HEADER_VALID));
+    uint8_t payload[6 + MAX_LORA_PAYLOAD];
+    uint8_t len = 0;
+    if (corrupt) { ++counters_.crc_errors; startReceive(); return; }
+    if (!copyPending(flags, payload + 6, len, nullptr)) return;
+    publishLoRa(payload, len);
+    if (ready_) ++rxDiag_.loraRecovered;
+}
+#endif
 void RadioRuntime::serviceIrq() {
+#if OPENHOP_GFSK_RX
+    if (gfsk_.mode != Mode::LoRa) { serviceGfsk(); return; }
+#endif
     if (!initialized_) return;
     if (operation_ == Operation::Idle && (!ready_ || standby_)) return;
     const uint32_t edgeGeneration = irqCount_;
@@ -177,6 +360,12 @@ void RadioRuntime::serviceIrq() {
     uint32_t irq = 0;
     // Do not poll SPI throughout an on-air TX/CAD. A real latched DIO also
     // recovers a missed edge. Idle/backoff retries may resolve stale RX notices.
+#if OPENHOP_GFSK_RX
+    if (!terminalOperation) {
+        irq = pollRx(asserted, notified, false);
+        if (!asserted && (irq & RADIOLIB_SX126X_IRQ_RX_DONE)) recoverLoRa(irq);
+    } else
+#endif
     if (asserted || (!terminalOperation && notified)) {
         const auto sample = chip().readIrqChecked();
         if (sample.valid) irq = sample.flags;
@@ -254,6 +443,16 @@ RxBoostControl::Result RadioRuntime::setBoost(bool enabled, bool resume) {
 }
 bool RadioRuntime::command(uint8_t cmd, const uint8_t* p, uint16_t len, const ResponseRoute& r) {
     if (!current(r)) return true;
+#if OPENHOP_GFSK_RX
+    gfskLive(); // the deadline can pass between IRQ service and host input
+#if OPENHOP_GFSK_TX
+    if (cmd == CMD_GFSK_TX) { queueGfskTx(p, len, r); return true; }
+#endif
+    if (cmd >= CMD_GFSK_ENTER && cmd <= CMD_GFSK_EXIT) {
+        gfskCommand(cmd, p, len, r);
+        return true;
+    }
+#endif
     // Only RF opcodes belong here. Device commands (including PING) stay live
     // during pending operations and must reach main's device dispatcher.
     switch (cmd) {
@@ -269,6 +468,14 @@ bool RadioRuntime::command(uint8_t cmd, const uint8_t* p, uint16_t len, const Re
     if (replyPending_) return true; // output backpressure, never mutate without reply capacity
     // Status is cached RF counters plus device telemetry; it needs no driver.
     if (!optionsReady_ && cmd != CMD_STATUS_REQ) { error(ERR_NO_RADIO, r); return true; }
+#if OPENHOP_GFSK_RX
+    // No deferred setters or GETs that could linger in the LoRa request FIFO.
+    if (gfsk_.mode != Mode::LoRa && cmd != CMD_GET_CONFIG && cmd != CMD_STATUS_REQ &&
+        cmd != CMD_GET_RF_CAPS && cmd != CMD_GET_AGC_INTERVAL && cmd != CMD_NOISE_REQ) {
+        error(gfsk_.mode == Mode::RestoreFault ? ERR_RADIO_FAULT : ERR_RADIO_BUSY, r);
+        return true;
+    }
+#endif
     if (busy() && cmd != CMD_GET_CONFIG && cmd != CMD_STATUS_REQ &&
         cmd != CMD_NOISE_REQ && cmd != CMD_GET_RF_CAPS &&
         cmd != CMD_GET_AGC_INTERVAL && cmd != CMD_GET_FEM_STATE &&
@@ -384,6 +591,12 @@ bool RadioRuntime::command(uint8_t cmd, const uint8_t* p, uint16_t len, const Re
     case CMD_GET_RF_CAPS: {
         if (!initialized_) { error(ERR_NO_RADIO, r); break; }
         uint32_t bits = RF_CAP_AGC | RF_CAP_RX_BOOSTED_GAIN;
+#if OPENHOP_GFSK_RX
+        bits |= RF_CAP_GFSK_RX;
+#if OPENHOP_GFSK_TX
+        bits |= RF_CAP_GFSK_TX;
+#endif
+#endif
         const auto fem = frontEnd_->getFemState();
         if (fem.capability & FEM_STATE_RX_LNA) bits |= RF_CAP_FEM_RX_LNA;
         if (fem.capability & FEM_STATE_TX_PA) bits |= RF_CAP_FEM_TX_PA;
@@ -408,22 +621,56 @@ bool RadioRuntime::receiving() {
     // Preamble/header do not assert RX's terminal DIO mask, so this guard must
     // still poll. Unknown is busy: do not authorize TX/FEM/AGC on a bad read or
     // erase an in-flight receive's activity/deadline bookkeeping.
+#if OPENHOP_GFSK_RX
+    const auto sample = readRxIrq(chip().dio1Asserted());
+    if (!sample.valid) { irqPending_ = true; return guardBusy(rxDiag_.last.reason); }
+    const uint32_t irq = sample.flags;
+    if (irq & RADIOLIB_SX126X_IRQ_RX_DONE) return guardBusy("rx_done");
+    if (rxDiag_.last.dio1) return guardBusy("dio_without_rx_done");
+#else
     const auto sample = chip().readIrqChecked();
     if (!sample.valid) { irqPending_ = true; return true; }
     const uint32_t irq = sample.flags;
     if (irq & RADIOLIB_SX126X_IRQ_RX_DONE) return true; // never discard terminal RX
+#endif
     const bool header = (irq & RADIOLIB_SX126X_IRQ_HEADER_VALID) != 0;
     const bool preamble = (irq & RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED) != 0;
     const uint32_t now = millis();
-    if (!header && rxHeader_) { rxActivity_ = rxHeader_ = false; return false; }
+    if (!header && rxHeader_) rxActivity_ = rxHeader_ = false;
     if (header || preamble) {
         if (!rxActivity_ || (header && !rxHeader_)) { rxActivityMs_ = now; rxActivity_ = true; }
         rxHeader_ = header;
         const uint32_t bound = chip().getTimeOnAir(header ? MAX_LORA_PAYLOAD : 1) / 1000U * 3U / 2U + 100U;
+#if OPENHOP_GFSK_RX
+        if (uint32_t(now - rxActivityMs_) <= bound)
+            return guardBusy(header ? "header" : "preamble", bound);
+        // getTimeOnAir itself does SPI. Do not clear a new header or switch
+        // modes over a completion that raced the expired activity sample.
+        const auto check = readRxIrq(chip().dio1Asserted());
+        if (!check.valid) return guardBusy(rxDiag_.last.reason);
+        if (check.flags != irq || rxDiag_.last.dio1) return guardBusy("irq_changed");
+        constexpr uint16_t activity = RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED |
+                                      RADIOLIB_SX126X_IRQ_HEADER_VALID;
+        if (chip().clearIrqFlags(irq & activity) != RADIOLIB_ERR_NONE) {
+            fault();
+            return guardBusy("clear_failed");
+        }
+        rxActivity_ = rxHeader_ = false;
+        const auto after = readRxIrq(chip().dio1Asserted());
+        if (!after.valid) return guardBusy(rxDiag_.last.reason);
+        if ((after.flags & (activity | RADIOLIB_SX126X_IRQ_RX_DONE)) || rxDiag_.last.dio1)
+            return guardBusy("activity_after_clear");
+        ++rxDiag_.staleClears;
+#else
         if ((uint32_t)(now - rxActivityMs_) <= bound) return true;
         if (chip().clearIrqFlags(RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED |
                                 RADIOLIB_SX126X_IRQ_HEADER_VALID) != RADIOLIB_ERR_NONE) fault();
+#endif
     }
+#if OPENHOP_GFSK_RX
+    guardReason_ = "none";
+    rxDiag_.last.reason = "clear";
+#endif
     rxActivity_ = rxHeader_ = false;
     return false;
 }
@@ -505,6 +752,9 @@ void RadioRuntime::answer(const RfRequests::Request<ResponseRoute>& req) {
     }
 }
 void RadioRuntime::service() {
+#if OPENHOP_GFSK_RX
+    gfskLive(); // TCP loss during this loop's transport pass
+#endif
     if (replyPending_) {
         if (!current(replyRoute_)) replyPending_ = false;
         else if (hooks_.canReply && hooks_.canReply(replyRoute_)) {

@@ -290,8 +290,8 @@ static _WiFiStub WiFi;
 
 // ─── Version ─────────────────────────────────────────────────
 // Base version is shared by every board; the board's fw_suffix
-// distinguishes one binary from another (e.g. "v1.5.0-ikoka").
-#define FW_VERSION_BASE "v1.5.0"
+// distinguishes one binary from another (e.g. "v1.6.0-ikoka").
+#define FW_VERSION_BASE "v1.6.0"
 static String fwVersion;   // populated in setup()
 
 // ─── Task watchdog — self-heal on loop() hang ───────────────
@@ -410,6 +410,9 @@ bool captureRadio(size_t index, RadioSnapshot& out) {
     out.txReady = owner->txReady(); out.standby = owner->standby();
     out.busy = owner->busy(); out.autoCadEnabled = owner->autoCad();
     out.radio = owner->config(); out.status = owner->status();
+#if OPENHOP_GFSK_RX
+    out.rxDiagnostics = owner->rxDiagnostics();
+#endif
     return true;
 }
 }
@@ -912,7 +915,10 @@ static bool startRadioListeners(const String& token) {
     for (size_t i = 0; i < radioOwnerCount; ++i) ports[i] = RadioLayout::port(i, WifiManager::getConfig().tcpPort);
 #ifdef ARDUINO_ARCH_ESP32
     TCPServer::setRadioFrameErrorHandler(noteRadioFrameError);
-    return TCPServer::beginRadios(ports, radioOwnerCount, token,
+    // Honor the saved token on lease-capable listeners even when the
+    // Ethernet-only startup path passes an empty Wi-Fi token.
+    const String& listenerToken = OPENHOP_GFSK_RX ? WifiManager::getConfig().tcpToken : token;
+    return TCPServer::beginRadios(ports, radioOwnerCount, listenerToken,
         static_cast<RadioCommandHandler>(processHostCommand));
 #else
     if (radioOwnerCount != 1) return false;
@@ -1244,6 +1250,11 @@ void loop() {
 
     // Invalidation precedes deferred mutations; every radio IRQ precedes host input.
     serviceRadioIrqs();
+#if OPENHOP_GFSK_TX
+    // Single-radio GFSK TX only. Return to the scheduler during the bounded
+    // on-air window; don't run HTTP, display or socket writers before RX rearm.
+    if (radioOwnerCount && radioOwners[0]->gfskOnAir()) return;
+#endif
     kickStalledUsbSerialTx();
     serviceProtocolInput(Serial, serialParser, TransportSource::USB);
     if (uartEnabled) serviceProtocolInput(PROTO_UART, uartParser, TransportSource::UART);

@@ -116,6 +116,31 @@
 #define RF_CAP_FEM_RX_LNA       0x00000002u
 #define RF_CAP_FEM_TX_PA        0x00000004u
 #define RF_CAP_RX_BOOSTED_GAIN  0x00000008u
+#define RF_CAP_GFSK_RX          0x00000010u  // temporary packet RX, not TX permission
+#define RF_CAP_GFSK_TX          0x00000020u  // explicit duplex lease available
+
+// GFSK session v1. The board profile enables the transport, not a TX grant.
+#ifndef OPENHOP_GFSK_RX
+#define OPENHOP_GFSK_RX 0
+#endif
+#if OPENHOP_GFSK_RX
+#define CMD_GFSK_ENTER        0xA0
+#define CMD_GFSK_STATUS       0xA1
+#define CMD_GFSK_RENEW        0xA2
+#define CMD_GFSK_EXIT         0xA3
+#define CMD_GFSK_STATUS_RESP  0xA4
+#define CMD_GFSK_RX           0xA5
+#endif
+#ifndef OPENHOP_GFSK_TX
+#define OPENHOP_GFSK_TX 0
+#endif
+#if OPENHOP_GFSK_TX
+#if !OPENHOP_GFSK_RX || !defined(BOARD_ETHERMESH_1W)
+#error "GFSK TX requires GFSK RX and the single EtherMesh-1W target"
+#endif
+#define CMD_GFSK_TX           0xA6
+#define CMD_GFSK_TX_RESULT    0xA7
+#endif
 
 // FEM_STATE apply/value bits. Separate from RF_CAP_* so a 1-byte mask
 // can change LNA and PA independently.

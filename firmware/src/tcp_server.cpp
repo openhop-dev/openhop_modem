@@ -165,6 +165,13 @@ static void onFrameOk(uint8_t cmd, const uint8_t* payload, uint16_t len,
         sendToClient(session, CMD_AUTH_OK, nullptr, 0);
         return;
     }
+#if OPENHOP_GFSK_TX
+    // Never grant an explicit TX-capable lease on a tokenless LAN listener.
+    if (!requiresAuth() && ((cmd == CMD_GFSK_ENTER && len == 9) || cmd == CMD_GFSK_TX)) {
+        sendErrorToClient(session, ERR_UNAUTHORIZED);
+        return;
+    }
+#endif
     const ResponseRoute route{TransportSource::TCP, session.radio, session.generation};
     if (commandHandler && isRouteCurrent(route)) commandHandler(cmd, payload, len, route);
 }

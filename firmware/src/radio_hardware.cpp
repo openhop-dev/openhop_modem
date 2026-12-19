@@ -50,6 +50,28 @@ OpenHopSX1262::IrqSample OpenHopSX1262::readIrqChecked() {
         RADIOLIB_SX126X_IRQ_CAD_DETECTED | RADIOLIB_SX126X_IRQ_TIMEOUT;
     return {state, flags, state == RADIOLIB_ERR_NONE && (flags & uint16_t(~loraBits)) == 0};
 }
+#if OPENHOP_GFSK_RX
+// For a low-DIO completion, don't use getPacketLength() (it discards the
+// SPI result), enter standby, or clear IRQs on a failed/unstable FIFO read.
+bool OpenHopSX1262::readPendingFifo(uint8_t* payload, uint8_t& length, uint8_t* gfskRssi) {
+    // Leave the receiver running until the orphan is confirmed and copied.
+    // SetStandby can alter GFSK RxStatus, even on a clean packet.
+    uint8_t packet[3]{};
+    if (gfskRssi) {
+        if (getMod()->SPIreadStream(RADIOLIB_SX126X_CMD_GET_PACKET_STATUS, packet, 3) != RADIOLIB_ERR_NONE ||
+            packet[0] != RADIOLIB_SX126X_GFSK_RX_STATUS_PACKET_RECEIVED) return false;
+        *gfskRssi = packet[1];
+    }
+    uint8_t before[2]{}, after[2]{};
+    constexpr auto status = RADIOLIB_SX126X_CMD_GET_RX_BUFFER_STATUS;
+    if (getMod()->SPIreadStream(status, before, 2) != RADIOLIB_ERR_NONE || !before[0] ||
+        readBuffer(payload, before[0], before[1]) != RADIOLIB_ERR_NONE ||
+        getMod()->SPIreadStream(status, after, 2) != RADIOLIB_ERR_NONE ||
+        before[0] != after[0] || before[1] != after[1]) return false;
+    length = before[0];
+    return true;
+}
+#endif
 bool OpenHopSX1262::dio1Asserted() {
     Module* module = getMod();
     return module->hal->digitalRead(module->getIrq()) == module->hal->GpioLevelHigh;

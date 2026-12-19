@@ -65,7 +65,7 @@ Example:
 
 ### `GET /api/radio`
 
-Returns the current live radio settings.
+Returns the LoRa settings. During a GFSK session use `GET /api/radios` for the active mode and frequency.
 
 Station G3 example:
 
@@ -120,6 +120,20 @@ replies or identity to the other radio or a replacement client.
 Multi-radio `/api/stats` also adds `radios`. Existing scalar `radio`, `counters`
 and connection projections remain primary-radio views, not aggregates. Fixed
 board-declared ports cannot be changed by saving a conflicting scalar port.
+
+On GFSK-capable firmware, each entry also includes:
+
+- `operating.mode`, `activity` and `active_frequency_hz` (null if inactive).
+  The `radio` object still describes the retained LoRa settings.
+- `operating.session`: null outside GFSK; otherwise `profile`, `duplex`,
+  `remaining_ms`, `rx`, `tx` and `drops`. `tx_ready` is LoRa readiness, not
+  a grant for a GFSK transmission.
+- `rx_diagnostics`: cached IRQ samples, busy reasons and recovery counters.
+  `crc_history` retains up to eight GFSK PHY CRC events, newest first. A CRC
+  reject can also count as a drop. Neither identifies a particular sender.
+
+These fields are read-only. See [radio mode and CRC diagnostics](docs/protocol.md#radio-mode-and-crc-diagnostics)
+for units and reset behavior. Neither a payload nor a session cookie is exposed.
 
 ### `POST /api/radios`
 

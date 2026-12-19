@@ -235,6 +235,14 @@ password `openhop`; change it from the OTA page after first network boot.
 Rollback is **not** automatic on a broken image — keep the USB cable
 as a recovery fallback.
 
+**EtherMesh-1W upgrades to v1.6.0:** check the TCP token on the controlling
+host before updating. If the modem has a saved token, Ethernet now requires
+it even when Wi-Fi is absent. The HTTP password is separate. After reboot,
+confirm the controller reconnects, the Radio mode row shows LoRa at the
+intended frequency and new packets arrive. GFSK transfers to a remote target
+require a [compatible host and a duplex session](docs/protocol.md#gfsk-packet-sessions);
+they do not use the local modem's HTTP upload form.
+
 For the RAK4631, find the assigned address in the DHCP lease table and open
 `http://<rak-ip>/`. The initial HTTP credentials are `admin` / `openhop`.
 Change the HTTP password and openHop TCP token from the page. Hostname,

@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#if OPENHOP_GFSK_RX
+#include "rx_diagnostics.h"
+#endif
 #include <string>
 #include <vector>
 
@@ -174,6 +177,9 @@ struct Model {
         std::string connectedClientIp;
         RadioModel radio;
         CountersModel counters;
+#if OPENHOP_GFSK_RX
+        RxDiagnostics rxDiagnostics;
+#endif
     };
     std::vector<RadioEndpointModel> radios;
     struct TcpPortModel {
