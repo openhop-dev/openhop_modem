@@ -223,6 +223,10 @@ std::string htmlEscape(const std::string& value);
 std::string jsonEscape(const std::string& value);
 std::string renderSetupPage(const SetupModel& model);
 std::string renderRootPage(const Model& model);
+std::string renderSettingsPage(const Model& model);
+// Empty for boards without an authenticated HTTP firmware-upload handler.
+std::string renderOtaPage(const Model& model);
+std::string renderNetworkPage(const Model& model);
 std::string renderStatsPage(const Model& model);
 std::string renderSystemJson(const Model& model);
 std::string renderRadioJson(const Model& model);

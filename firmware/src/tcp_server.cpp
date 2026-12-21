@@ -167,7 +167,7 @@ static void onFrameOk(uint8_t cmd, const uint8_t* payload, uint16_t len,
     }
 #if OPENHOP_GFSK_TX
     // Never grant an explicit TX-capable lease on a tokenless LAN listener.
-    if (!requiresAuth() && ((cmd == CMD_GFSK_ENTER && len == 9) || cmd == CMD_GFSK_TX)) {
+    if (!requiresAuth() && gfskNeedsTcpToken(cmd, len)) {
         sendErrorToClient(session, ERR_UNAUTHORIZED);
         return;
     }

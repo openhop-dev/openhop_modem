@@ -49,6 +49,9 @@ struct RadioLibHal {
 };
 class Module {
 public:
+ static constexpr uint8_t MODE_TX=2;
+ void setRfSwitchState(uint8_t mode){switchMode=mode;}
+ uint8_t switchMode=0;
  using SPIparseStatusCb_t=int16_t(*)(uint8_t);
  struct { SPIparseStatusCb_t parseStatusCb=nullptr; } spiConfig;
  int nss,dio,rst,busy; SPIClass* spi;
@@ -86,15 +89,16 @@ public:
  float freqMHz=0;
  bool gfsk=false;
 #if OPENHOP_GFSK_TX
- uint8_t modeStatus=0x54;
+ uint8_t modeStatus=0x54, txMode=Module::MODE_TX;
  bool standbyXOSC=false;
  int16_t setStandbyXOSC(bool enabled){standbyXOSC=enabled;return step("oscillator");}
  int16_t stageMode(int mode,RadioModeConfig_t* cfg){
+  mod->switchMode=0;
   if(!gfsk || mode!=RADIOLIB_RADIO_MODE_TX || cfg->transmit.addr!=0)return -1;
   transmitted.assign(cfg->transmit.data,cfg->transmit.data+cfg->transmit.len);
   irq=0;dioMask=1;return step("stage");
  }
- int16_t setTx(uint32_t ticks){if(ticks!=2560)return -1; ++txStarts;return step("gfskTx");}
+ int16_t setTx(uint32_t ticks){if(ticks!=2560 || mod->switchMode!=txMode)return -1; ++txStarts;return step("gfskTx");}
  uint8_t getStatus(){return modeStatus;}
 #endif
  uint8_t packetStatus=2;

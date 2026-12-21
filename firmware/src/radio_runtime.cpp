@@ -15,6 +15,16 @@ void OPENHOP_ISR irq2() { if (irqOwners[2]) irqOwners[2]->onIrq(); }
 void OPENHOP_ISR irq3() { if (irqOwners[3]) irqOwners[3]->onIrq(); }
 void (*const irqThunks[RadioLayout::CAPACITY])() = {irq0, irq1, irq2, irq3};
 }
+// Keep the definition out of the class: Xtensa places the micros() call
+// literal for a COMDAT inline function outside the ISR's IRAM section.
+void OPENHOP_ISR RadioRuntime::onIrq() {
+#if OPENHOP_GFSK_TX
+    edgeUs_ = micros();
+#endif
+    irqPending_ = true;
+    irqCount_ = irqCount_ + 1;
+}
+
 RadioRuntime::RadioRuntime(uint8_t id, const RadioDescriptor& descriptor,
                            const Hooks& hooks, RFFrontEnd::Controller* frontEnd, bool enabled)
     : id_(id), enabled_(enabled), descriptor_(descriptor), hooks_(hooks),

@@ -686,6 +686,12 @@ namespace TCPServer {
             return;
         }
 
+#if OPENHOP_GFSK_TX
+        if (!requiresAuth() && gfskNeedsTcpToken(cmd, len)) {
+            sendErrorToClient(ERR_UNAUTHORIZED);
+            return;
+        }
+#endif
         processHostCommand(cmd, payload, len, TransportSource::TCP);
     }
 

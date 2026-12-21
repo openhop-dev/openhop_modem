@@ -215,6 +215,20 @@ is not currently planned. Its generated `firmware.ota` is therefore
 packaging/staging groundwork only. Use the generated `firmware.zip` for
 Bluetooth DFU OTA; USB DFU remains available as a recovery path.
 
+For ESP32 modems, open **OTA** in the left menu (`/ota`). **Check for updates**
+asks your browser to look up the latest stable GitHub release for the exact
+board and silicon profile. It does not install anything. Download and verify a
+matching application to save it locally. **Install & restart** is available
+only for a newer signed update approved by the modem. Without a release key,
+GitHub checks and verified downloads still work, but direct installation is
+unavailable. An older release is never offered as an upgrade.
+
+**Local firmware upload** works without Internet access. Use a trusted app-only
+`firmware.bin` built for this exact board, never a factory, ZIP or bootloader
+image. Manual upload is independent of GitHub signature verification. Keep
+power connected and expect the modem's clients to disconnect during restart.
+See [browser OTA](docs/browser-ota.md) for prerequisites and verification.
+
 Once the board is on the LAN (Wi-Fi STA or Ethernet — ESP32 only) and
 visible via mDNS:
 
@@ -231,15 +245,15 @@ Hostname stems are listed in §1 (e.g. `heltec`, `heltec-v4`, `heltec-v42`,
 `lilygo-tbeam-s3-supreme`, `rak3112`, `station-g2`, `p4nano`). The board
 reboots after upload.
 The HTTP OTA page uses Basic Auth with username `admin` and default
-password `openhop`; change it from the OTA page after first network boot.
+password `openhop`; change it under **Settings → Access → HTTP Password** after first network boot.
 Rollback is **not** automatic on a broken image — keep the USB cable
 as a recovery fallback.
 
-**EtherMesh-1W upgrades to v1.6.0:** check the TCP token on the controlling
+**Ethernet-only modem upgrades to v1.6.0:** check the TCP token on the controlling
 host before updating. If the modem has a saved token, Ethernet now requires
 it even when Wi-Fi is absent. The HTTP password is separate. After reboot,
-confirm the controller reconnects, the Radio mode row shows LoRa at the
-intended frequency and new packets arrive. GFSK transfers to a remote target
+confirm the controller reconnects, the intended radio shows LoRa at the
+expected frequency and new packets arrive. GFSK transfers to a remote target
 require a [compatible host and a duplex session](docs/protocol.md#gfsk-packet-sessions);
 they do not use the local modem's HTTP upload form.
 

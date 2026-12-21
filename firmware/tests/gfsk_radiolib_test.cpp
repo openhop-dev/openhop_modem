@@ -3,21 +3,27 @@
 #include <cassert>
 #include <iostream>
 #include "chip.inc"
+#if OPENHOP_GFSK_TX
+#include "webui_shared.h"
+#endif
 
 using Bytes = std::vector<uint8_t>;
 struct Recorder : RadioLibHal {
     Recorder(): RadioLibHal(0, 1, 0, 1, 1, 2) {}
     uint32_t us = 0;
-    uint8_t type = 1, irq = 0;
+    int rxGate = -1;
+    uint8_t ramp = 0xff;
+    uint8_t type = 1, irq = 0, irqStatus = 0x24;
     bool gfskListening = false, holdDioLow = false;
     void (*edge)() = nullptr;
     std::map<unsigned, uint8_t> reg;
     std::vector<Bytes> trace;
     void pinMode(uint32_t, uint32_t) override {}
     void digitalWrite(uint32_t pin, uint32_t level) override {
-        if (pin == 26 && !level) { reg.clear(); type = 1; irq = 0; }
+        if (BOARD.rf_switch.rx_pin >= 0 && pin == uint32_t(BOARD.rf_switch.rx_pin)) rxGate = level;
+        if (pin == uint32_t(BOARD.pin_lora_rst) && !level) { reg.clear(); type = 1; irq = 0; }
     }
-    uint32_t digitalRead(uint32_t pin) override { return pin == 33 && !holdDioLow && irq; }
+    uint32_t digitalRead(uint32_t pin) override { return pin == uint32_t(BOARD.pin_lora_dio1) && !holdDioLow && irq; }
     void attachInterrupt(uint32_t, void (*cb)(), uint32_t) override { edge = cb; }
     void detachInterrupt(uint32_t) override { edge = nullptr; }
     void delay(RadioLibTime_t ms) override { us += ms * 1000; }
@@ -37,7 +43,12 @@ struct Recorder : RadioLibHal {
         const unsigned addr = n > 2 ? (unsigned(out[1]) << 8) | out[2] : 0;
         switch (out[0]) {
 #if OPENHOP_GFSK_TX
-        case 0x83: assert(type==0 && n==4 && !gfskListening); break;
+        case 0x8e: ramp=out[2]; break;
+        case 0x83:
+            assert(type==0 && n==4 && !gfskListening);
+            if (BOARD.rf_switch.rx_pin >= 0) assert(rxGate == 0);
+            if (BOARD.pa_ramp_time_us == 1700) assert(ramp == RADIOLIB_SX126X_PA_RAMP_1700U);
+            break;
 #else
         case 0x83: assert(false && "SetTx in RX bench"); break;
 #endif
@@ -52,7 +63,7 @@ struct Recorder : RadioLibHal {
         case 0x82: gfskListening = type == 0; break;
         case 0x80: gfskListening = false; break;
         case 0x02: irq = 0; break;
-        case 0x12: assert(n == 4); in[3] = irq; break;
+        case 0x12: assert(n == 4); in[1] = irqStatus; in[3] = irq; break;
         case 0x13: assert(n == 4); in[2] = 2; in[3] = 37; break;
         // A completed GFSK packet is intact, but SetStandby aborts the next
         // continuous receive. Sampling afterwards can report 0x06, not 0x02.
@@ -109,7 +120,10 @@ int main() {
         auto& r = recorder.reg;
         assert(r[0x6c0]==0x13 && r[0x6c1]==0x37 && (r[0x6b8]&1) && r[0x6b9]==0);
         assert(r[0x6bc]==0x1d && r[0x6bd]==0x0f && r[0x6be]==0x10 && r[0x6bf]==0x21);
-        assert(r[0x8ac]==0x96 && (r[0x8b5]&1) && r[0x8e7]==56);
+        assert(r[0x8ac]==0x96);
+        if (BOARD.rf_switch.rx_pin >= 0) assert(recorder.rxGate == 1);
+        if (BOARD.sx126x_register_patch) assert(r[0x8b5]&1);
+        if (BOARD.sx126x_current_limit_ma) assert(r[0x8e7]==BOARD.sx126x_current_limit_ma/2.5f);
     };
     checkRx();
     recorder.trace.clear();
@@ -121,7 +135,7 @@ int main() {
     assert(owner.command(0xa3, enter+4, 4, ownerRoute));
     assert(result == Bytes({0xa4,1,0,0,1,0,0,0,0}));
     recorder.expect({0x8a,1});
-#if defined(BOARD_ETHERMESH_1W)
+#if !defined(BOARD_ETHERMESH_DUO)
     assert(owner.config().freq_hz == 869618000);
     recorder.expect({0x98,0xd7,0xdb});
 #else
@@ -150,6 +164,66 @@ int main() {
     recorder.irq=1;recorder.edge();owner.serviceIrq();
     assert(result==Bytes({0xa7,1,2,3,4,1,0,0,0,0,0,0}));checkRx();
     for (const auto& t : recorder.trace) if (t.front()==0x80) assert(t[1]==1);
+    recorder.irq=2;recorder.edge();owner.serviceIrq();
+    assert(result==Bytes({0xa5,1,2,3,4,119,2,0x55,0xaa}));
+    // Real SPI command sequence: a low DIO1 requires two matching terminal
+    // reads before clearing. Never manufacture an ISR turnaround timestamp.
+    clockMs += 101;
+    recorder.holdDioLow = true;
+    const uint8_t tx2[]={1,2,3,4,2,0,0x55};
+    result.clear(); recorder.trace.clear();
+    assert(owner.command(0xa6,tx2,sizeof(tx2),ownerRoute));
+    owner.serviceIrq();
+    assert(result.empty() && recorder.trace.back().front()==0x83);
+    const auto launched = recorder.trace.size();
+    for (unsigned i=0; i<100; ++i) owner.serviceIrq();
+    assert(recorder.trace.size()==launched);
+    ++clockMs;
+    recorder.irq=1;
+    recorder.irqStatus=0x00; // invalid status even with a good-looking word
+    owner.serviceIrq();
+    assert(result.empty() && recorder.trace.size()==launched+1 && recorder.irq==1);
+    recorder.irqStatus=0x34;
+    ++clockMs;
+    owner.serviceIrq();
+    assert(result==Bytes({0xa7,1,2,3,4,2,0,0,255,255,255,255}));
+    assert(recorder.trace.at(launched+1).front()==0x12 && recorder.trace.at(launched+2).front()==0x12);
+    unsigned launches=0, clears=0, arms=0;
+    for (size_t i=0; i<recorder.trace.size(); ++i) {
+        const auto cmd=recorder.trace[i][0];
+        if (cmd==0x83) ++launches;
+        if (i>=launched && cmd==0x02) { assert(i>launched+2); ++clears; }
+        if (i>=launched && cmd==0x82) ++arms;
+    }
+    assert(launches==1 && arms==1 && clears && recorder.gfskListening);
+    const auto transfers = recorder.trace.size();
+    WebUiShared::Model model;
+    model.capabilities.radio=true;
+    model.radios.resize(1);
+    model.radios[0].rxDiagnostics=owner.rxDiagnostics();
+    const auto json=WebUiShared::renderRadiosJson(model);
+    assert(recorder.trace.size()==transfers);
+    std::cout << "TX_SNAPSHOT " << json << std::endl;
+    assert(WebUiShared::renderStatsPage(model).find("Low-DIO TX: 1")!=std::string::npos);
+    // The expanded diagnostics plus the sidebar and a full DHCP route table
+    // must fit without doubling the response string on a busy 1W modem.
+    model.capabilities.writableManagement = model.capabilities.ethernet = true;
+    model.capabilities.updateAvailable = model.capabilities.httpFirmwareUpload = true;
+    model.board = BOARD.name;
+    model.firmware = std::string("v1.6.0-") + BOARD.fw_suffix;
+    model.hostname.assign(63, 'x');
+    model.radio.available = true;
+    model.network.dhcpRoutes.assign(8, "192.0.2.128/25 via 192.0.2.1");
+    model.network.dhcpRoutes.push_back("0.0.0.0/0 via 192.0.2.1");
+    auto& historyForPage = model.radios.front().rxDiagnostics.crcHistory;
+    for (unsigned i = 0; i < historyForPage.capacity; ++i)
+        historyForPage.record({"gfsk_poll", 18570000U+i, 0, 0, 0, 66, true, false}, 3, 1000+i, i);
+    const auto page = WebUiShared::renderStatsPage(model);
+    assert(page.find("0.0.0.0/0 via 192.0.2.1") != std::string::npos);
+    assert(page.capacity() <= 16384);
+    assert(recorder.trace.size()==transfers);
+    recorder.holdDioLow = false;
+    recorder.irqStatus=0x24;
     recorder.irq=2;recorder.edge();owner.serviceIrq();
     assert(result==Bytes({0xa5,1,2,3,4,119,2,0x55,0xaa}));
     assert(owner.command(0xa3,enter+4,4,ownerRoute));assert(owner.txReady());

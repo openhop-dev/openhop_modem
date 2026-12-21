@@ -292,6 +292,13 @@ static _WiFiStub WiFi;
 // Base version is shared by every board; the board's fw_suffix
 // distinguishes one binary from another (e.g. "v1.6.0-ikoka").
 #define FW_VERSION_BASE "v1.6.0"
+#if defined(ARDUINO_ARCH_ESP32) && defined(PLATFORMIO)
+#include "ota_identity.h"
+namespace GithubOta {
+const char* identity() { return "openhop-app:" OPENHOP_ENV ":" FW_VERSION_BASE; }
+const char* versionTag() { return FW_VERSION_BASE; }
+}
+#endif
 static String fwVersion;   // populated in setup()
 
 // ─── Task watchdog — self-heal on loop() hang ───────────────
@@ -1251,9 +1258,10 @@ void loop() {
     // Invalidation precedes deferred mutations; every radio IRQ precedes host input.
     serviceRadioIrqs();
 #if OPENHOP_GFSK_TX
-    // Single-radio GFSK TX only. Return to the scheduler during the bounded
-    // on-air window; don't run HTTP, display or socket writers before RX rearm.
-    if (radioOwnerCount && radioOwners[0]->gfskOnAir()) return;
+    // Keep servicing *all* owners' IRQs above. Defer slower host, HTTP and
+    // display work during the bounded TX-to-RX critical window on any slot.
+    for (size_t i = 0; i < radioOwnerCount; ++i)
+        if (radioOwners[i]->gfskOnAir()) return;
 #endif
     kickStalledUsbSerialTx();
     serviceProtocolInput(Serial, serialParser, TransportSource::USB);

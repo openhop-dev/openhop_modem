@@ -27,6 +27,7 @@
 #include <ETH.h>
 #include <WiFi.h>
 #include <esp_ota_ops.h>
+#include "github_ota_http.h"
 
 namespace OTAManager {
 
@@ -1170,10 +1171,32 @@ static bool checkAuth() {
     return true;
 }
 
+// WebServer::send(const char*) first builds a full-size Arduino String.
+// Keep the renderer buffer alive until the synchronous, length-based write ends.
+static void sendHtml(const std::string& page) {
+    httpServer->setContentLength(page.size());
+    httpServer->send(200, "text/html; charset=utf-8");
+    httpServer->sendContent(page.data(), page.size());
+}
+
+static void handleOtaPage() {
+    if (!checkAuth()) return;
+    // The update page has no live widgets. Do not collect the radio bank,
+    // satellite list, command counters, network leases or saved credentials.
+    WebUiShared::Model model;
+    model.board = BOARD.name;
+    model.firmware = std::string(GithubOta::versionTag()) + "-" + BOARD.fw_suffix;
+    model.hostname = hostname.c_str();
+    model.capabilities.mdns = true;
+    model.capabilities.httpFirmwareUpload = true;
+    model.capabilities.updateAvailable = true;
+    model.capabilities.writableManagement = true;
+    sendHtml(WebUiShared::renderOtaPage(model));
+}
+
 static void handleRoot() {
     if (!checkAuth()) return;
-    const std::string rendered = WebUiShared::renderRootPage(buildWebUiModel());
-    httpServer->send(200, "text/html; charset=utf-8", rendered.c_str());
+    sendHtml(WebUiShared::renderRootPage(buildWebUiModel()));
 }
 
 [[maybe_unused]] static void handleRootLegacy() {
@@ -1350,10 +1373,19 @@ static void handleRoot() {
     httpServer->send(200, "text/html; charset=utf-8", body);
 }
 
+static void handleSettingsPage() {
+    if (!checkAuth()) return;
+    sendHtml(WebUiShared::renderSettingsPage(buildWebUiModel()));
+}
+
+static void handleNetworkPage() {
+    if (!checkAuth()) return;
+    sendHtml(WebUiShared::renderNetworkPage(buildWebUiModel()));
+}
+
 static void handleStats() {
     if (!checkAuth()) return;
-    const std::string rendered = WebUiShared::renderStatsPage(buildWebUiModel());
-    httpServer->send(200, "text/html; charset=utf-8", rendered.c_str());
+    sendHtml(WebUiShared::renderStatsPage(buildWebUiModel()));
 }
 
 [[maybe_unused]] static void handleStatsLegacy() {
@@ -2174,7 +2206,11 @@ void begin(const String& hn, const String& tk) {
     configureArduinoOTA();
 
     httpServer = new WebServer(HTTP_PORT);
+    GithubOta::bind(*httpServer, checkAuth);
+    httpServer->on("/ota", HTTP_GET, handleOtaPage);
     httpServer->on("/",       HTTP_GET,  handleRoot);
+    httpServer->on("/settings", HTTP_GET, handleSettingsPage);
+    httpServer->on("/network", HTTP_GET, handleNetworkPage);
     httpServer->on("/stats",  HTTP_GET,  handleStats);
     httpServer->on("/api/temp", HTTP_GET, handleApiTemp);
     httpServer->on("/api/system", HTTP_GET, handleApiSystem);
@@ -2223,7 +2259,10 @@ void begin(const String& hn, const String& tk) {
 void loop() {
     if (!started) return;
     ArduinoOTA.handle();
-    if (httpServer) httpServer->handleClient();
+    if (httpServer) {
+        httpServer->handleClient();
+        GithubOta::discardIncomplete();
+    }
     if (!markedValid) attemptMarkValid();
 }
 

@@ -135,11 +135,17 @@
 #define OPENHOP_GFSK_TX 0
 #endif
 #if OPENHOP_GFSK_TX
-#if !OPENHOP_GFSK_RX || !defined(BOARD_ETHERMESH_1W)
-#error "GFSK TX requires GFSK RX and the single EtherMesh-1W target"
+#if !OPENHOP_GFSK_RX
+#error "GFSK TX requires GFSK RX for turnaround and handback"
 #endif
 #define CMD_GFSK_TX           0xA6
 #define CMD_GFSK_TX_RESULT    0xA7
+
+// A tokenless AUTH_OK is not authentication. Both TCP implementations
+// use this after their auth handshake and before owner dispatch.
+inline bool gfskNeedsTcpToken(uint8_t cmd, uint16_t len) {
+    return (cmd == CMD_GFSK_ENTER && len == 9) || cmd == CMD_GFSK_TX;
+}
 #endif
 
 // FEM_STATE apply/value bits. Separate from RF_CAP_* so a 1-byte mask

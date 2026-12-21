@@ -90,6 +90,11 @@ int main(int argc, char** argv) {
     if (disabled) {
         assert(request(b, CMD_GET_RF_CAPS) == frame(CMD_ERROR, {ERR_NO_RADIO}));
         assert(chips.size() == 1);
+#if OPENHOP_GFSK_TX
+        assert(request(b,CMD_GFSK_ENTER,{1,3,0x10,0x27,1,2,3,4,1}) == frame(CMD_ERROR,{ERR_NO_RADIO}));
+        assert(request(b,CMD_GFSK_TX,{1,2,3,4,1,0,7}) == frame(CMD_ERROR,{ERR_UNAUTHORIZED}));
+        assert(chips.size()==1 && !chips.begin()->second->txStarts);
+#endif
 #if OPENHOP_GFSK_RX
         RuntimeStats::RadioSnapshot disabledRadio{};
         assert(RuntimeStats::captureRadio(1, disabledRadio));
@@ -491,12 +496,34 @@ int main(int argc, char** argv) {
     assert(!chip->txStarts && request(b,0xa6,send).empty());
     assert(expectMode("GFSK", "Transmitting").sessionTx == 0);
     assert(chip->txStarts==1 && chip->transmitted==Bytes({0x9a,0xbc}) && chip->power==-9);
+    if (id) {
+        // A secondary GFSK launch must have the same short turnaround guard
+        // as RF1. IRQ service for the other owner must still run during TX.
+        a->output.clear(); Serial.tx.clear();
+        const auto prior = status(0).status.rx_count;
+        primary->receive({0x99});
+        const auto ping = frame(CMD_PING);
+        a->input.insert(a->input.end(), ping.begin(), ping.end());
+        pump();
+        assert(status(0).status.rx_count == prior + 1 && !primary->gfsk);
+        assert(a->input.size() == ping.size()); // no slow host work before rearm
+        assert(!primary->txStarts && b->output.empty());
+    }
     chip->dioOverride=0;chip->edge(1);pump();assert(b->output.empty());
     chip->dioOverride=-1;chip->irqStatus=0; pump();assert(b->output.empty());
     chip->irqStatus=0xd4;chip->irqDataOverride=0x8001;pump();assert(b->output.empty());
     chip->irqDataOverride=-1;chip->irq=3;pump();assert(b->output.empty());
     chip->edge(1);clockMs++;pump();
     assert(b->output==done(1,0,1000) && chip->gfsk && chip->dioMask==0x242);
+    if (id) {
+        Bytes expected = frame(CMD_RX_PACKET, {0xc3,0xff,45,0,0xc3,0xff,0x99});
+        assert(Serial.tx == expected);
+        const auto pong = frame(CMD_PONG);
+        expected.insert(expected.end(), pong.begin(), pong.end());
+        assert(a->output == expected && a->input.empty());
+    }
+    const auto fast = status(id).rxDiagnostics.tx.last;
+    assert(fast.dio1 && fast.status == 0 && fast.rearmed && !strcmp(fast.reason, "tx_done"));
     assert(expectMode("GFSK", "Listening").sessionTx == 1);
     b->output.clear();chip->receive({0x4a});pump();
     assert(b->output==frame(0xa5,{0x34,0x12,0x56,0x78,123,1,0x4a}));
@@ -507,13 +534,13 @@ int main(int argc, char** argv) {
     assert(b->output==done(2,ERR_TX_TIMEOUT,UINT32_MAX));
     clockMs+=101;nextTx[4]=3;assert(request(b,0xa6,nextTx).empty());
     b->open=false;chip->edge(1);pump();assert(!chip->gfsk && !chip->standbyXOSC && b->output.empty());
-    b=connectClient(6200);assert(request(b,0xa6,nextTx)==denied);
+    b=connectClient(RadioLayout::port(id,6200));assert(request(b,0xa6,nextTx)==denied);
     assert(request(b,0xa0,duplex)==txActive);clockMs+=9950;
     assert(request(b,0xa6,send)==busy);clockMs+=50;pump();assert(!chip->gfsk);
     assert(request(b,0xa0,duplex)==txActive);chip->failures["rx"]={-1};
     assert(request(b,0xa6,send).empty());chip->edge(1);pump();
     assert(!chip->gfsk && b->output==done(1,ERR_RADIO_FAULT,UINT32_MAX));
-    assert(status(0).txReady && request(b,0x11)==frame(0x12,settings));checkLoRa();
+    assert(status(id).txReady && request(b,0x11)==frame(0x12,settings));checkLoRa();
     // A late read in standby, a damaged response, or a failed staging step
     // cannot appear as an acknowledged switch to RX.
     for (const char* step : {"stage", "gfskTx", "badMode"}) {
@@ -525,7 +552,12 @@ int main(int argc, char** argv) {
         } else {
             chip->failures[step]={-1}; request(b,0xa6,send);
         }
-        assert(b->output==done(1,ERR_RADIO_FAULT,UINT32_MAX) && !chip->gfsk && status(0).txReady);
+        assert(b->output==done(1,ERR_RADIO_FAULT,UINT32_MAX) && !chip->gfsk && status(id).txReady);
+        const auto fault = status(id).rxDiagnostics.tx.last;
+        assert(fault.status == ERR_RADIO_FAULT && !fault.rearmed);
+        if (!strcmp(step, "badMode")) assert(fault.rearmAttempted && !strcmp(fault.reason, "tx_done"));
+        else assert(!fault.rearmAttempted && !strcmp(fault.reason,
+                    !strcmp(step, "stage") ? "stage_fault" : "launch_fault"));
     }
     clockMs+=101; assert(request(b,0xa0,duplex)==txActive);
     chip->irqStatus=0; const auto priorTx=chip->txStarts;
@@ -533,6 +565,178 @@ int main(int argc, char** argv) {
     chip->irqStatus=0xd4;nextTx.resize(7);assert(request(b,0xa6,nextTx).empty());
     clockMs+=10001;chip->edge(1);pump();assert(!chip->gfsk && !chip->standbyXOSC && b->output.empty());checkLoRa();
     std::cout << "PASS gated GFSK TX, edge validation, retry identity, restore, timeout and rearm" << std::endl;
+    // No callback and DIO1 never rises, but the SX1262 completed the TX.
+    // Exercise both owners through the real dispatcher and framed replies.
+    for (bool usb : {true, false}) {
+        if (usb && id != 0) continue; // USB is exercised on the primary below.
+        auto route = usb ? Socket{} : b;
+        auto& out = usb ? Serial.tx : b->output;
+        auto& other = usb ? b->output : Serial.tx;
+        clockMs += 101;
+        assert(request(route, 0xa0, duplex) == txActive);
+        const auto count = status(id).rxDiagnostics.gfskTx;
+        const auto launches = chip->txStarts;
+        chip->dioOverride = 0;
+        other.clear();
+        assert(request(route, 0xa6, send).empty());
+        assert(chip->txStarts == launches + 1);
+        chip->irq = RADIOLIB_SX126X_IRQ_TX_DONE; // no ISR timestamp
+        ++clockMs;
+        pump();
+        assert(out == done(1, 0, UINT32_MAX));
+        assert(chip->gfsk && chip->dioMask == 0x242 && other.empty());
+        const auto snapshot = status(id).rxDiagnostics;
+        assert(snapshot.gfskTx == count + 1);
+        assert(!snapshot.tx.last.dio1 && !snapshot.tx.last.edgeDelta && snapshot.tx.last.rearmed);
+        out.clear();
+        pump();
+        assert(out.empty() && other.empty());
+        assert(request(route, 0xa6, send) == bad && chip->txStarts == launches + 1);
+        chip->dioOverride = -1;
+        assert(request(route, 0xa3, cookie) == idle);
+        checkLoRa();
+    }
+    // A contradictory re-read cannot produce a terminal outcome, even when
+    // the second word alone would be a legal hardware timeout.
+    clockMs += 101;
+    assert(request(b, 0xa0, duplex) == txActive);
+    chip->dioOverride = 0;
+    assert(request(b, 0xa6, send).empty());
+    int samples = 0;
+    chip->beforeIrqRead = [&] { chip->irq = ++samples == 1 ? 1 : 0x200; };
+    ++clockMs; pump();
+    chip->beforeIrqRead = nullptr;
+    assert(samples == 2 && b->output.empty() && chip->irq == 0x200);
+    assert(status(id).rxDiagnostics.tx.unstableReads == 1);
+    ++clockMs; pump();
+    assert(b->output == done(1, ERR_TX_TIMEOUT, UINT32_MAX));
+    chip->dioOverride = -1;
+    assert(request(b, 0xa3, cookie) == idle);
+
+    // A stale latch after RadioLib's stage/IRQ clear must never qualify a
+    // new transmit. Inject between the idle admission check and SetTx.
+    clockMs += 101;
+    assert(request(b, 0xa0, duplex) == txActive);
+    const auto starts = chip->txStarts;
+    chip->dioOverride = 0;
+    chip->beforeIrqRead = [&] { if (chip->dioMask == 1) chip->irq = 1; };
+    auto stale = request(b, 0xa6, send);
+    chip->beforeIrqRead = nullptr;
+    chip->dioOverride = -1;
+    assert(stale == done(1, ERR_RADIO_FAULT, UINT32_MAX) && chip->txStarts == starts);
+    const auto refused = status(id).rxDiagnostics.tx.last;
+    assert(!strcmp(refused.reason, "prelaunch_fault") && refused.flags == 1 && !refused.rearmAttempted);
+    assert(!chip->gfsk && status(id).txReady);
+    checkLoRa();
+    std::cout << "PASS low-DIO TX_DONE, single launch, owner and RX rearm" << std::endl;
+    // Same command and tagged result across both transports. Keep a low
+    // pin with/without a callback, a hardware timeout, a missing terminal,
+    // failed reads and a real RX rearm fault distinguishable after handback.
+    for (bool usb : {true, false}) {
+        if (usb && id != 0) continue; // USB is exercised on the primary below.
+        auto route = usb ? Socket{} : b;
+        auto& out = usb ? Serial.tx : b->output;
+        auto& other = usb ? b->output : Serial.tx;
+        struct Case { uint16_t flags; uint32_t ms; int spi; bool failArm; uint8_t code; const char* reason; };
+        const Case cases[] = {
+            {1, 1, 0, false, 0, "low_dio_done"},
+            {1, 50, 0, false, 0, "low_dio_done"},
+            {0x200, 40, 0, false, ERR_TX_TIMEOUT, "chip_timeout"},
+            {0, 50, 0, false, ERR_TX_TIMEOUT, "deadline"},
+            {0x201, 50, 0, false, ERR_TX_TIMEOUT, "unexpected_irq"},
+            {0x8001, 50, 0, false, ERR_TX_TIMEOUT, "invalid_irq"},
+            {1, 50, -705, false, ERR_TX_TIMEOUT, "invalid_irq"},
+            {1, 1, 0, true, ERR_RADIO_FAULT, "low_dio_done"},
+        };
+        for (const auto& c : cases) {
+            clockMs += 101;
+            assert(request(route, 0xa0, duplex) == txActive);
+            const auto initial = status(id).rxDiagnostics;
+            const auto launches = chip->txStarts;
+            chip->dioOverride = 0;
+            other.clear();
+            assert(request(route, 0xa6, send).empty());
+            const auto reads = chip->irqReads;
+            chip->edge(c.flags); // callback does not confer success or timing
+            for (int i=0; i<30; ++i) loop();
+            assert(chip->irqReads == reads && out.empty());
+            if (c.spi) chip->failures["irq"] = {c.spi};
+            if (c.failArm) chip->failures["rx"] = {-1};
+            clockMs += c.ms;
+            pump();
+            assert(out == done(1, c.code, UINT32_MAX) && other.empty());
+            assert(chip->txStarts == launches + 1);
+            const auto after = status(id).rxDiagnostics;
+            const auto& tx = after.tx;
+            const auto& last = tx.last;
+            const bool confirmed = c.flags == 1 && !c.spi;
+            assert(after.gfskTx == initial.gfskTx + confirmed);
+            assert(tx.lowDioDone == initial.tx.lowDioDone + confirmed);
+            assert(tx.chipTimeouts == initial.tx.chipTimeouts + (c.flags == 0x200));
+            assert(tx.deadlines == initial.tx.deadlines + (!confirmed && c.flags != 0x200));
+            assert(tx.radioFaults == initial.tx.radioFaults + c.failArm);
+            assert(last.tag == 1 && last.status == c.code && !strcmp(last.reason, c.reason));
+            assert(!last.dio1 && last.edgeDelta == 1 && last.elapsedMs == c.ms);
+            assert(last.sampled && last.valid == (!c.spi && c.flags != 0x8001));
+            assert(last.flags == c.flags && last.spiResult == c.spi);
+            assert(last.rearmAttempted && last.rearmed == !c.failArm);
+            chip->dioOverride = -1;
+            if (!c.failArm) assert(request(route, 0xa3, cookie) == idle);
+            assert(!chip->gfsk && status(id).txReady);
+            checkLoRa();
+            assert(status(id).rxDiagnostics.tx.last.atMs == last.atMs);
+        }
+        std::cout << "PASS " << (usb ? "USB" : "TCP")
+                  << " low-DIO TX: local done, deadline, chip timeout, bad IRQ/SPI, rearm fault" << std::endl;
+    }
+    // The microsecond rate limit wraps independently of the millisecond
+    // watchdog. An invalid second transfer cannot certify a first TX_DONE.
+    clockMs = UINT32_MAX - 49;
+    assert(request(b, 0xa0, duplex) == txActive);
+    chip->dioOverride = 0;
+    assert(request(b, 0xa6, send).empty());
+    const auto polls = chip->irqReads;
+    const auto invalid = status(id).rxDiagnostics.tx.invalidReads;
+    chip->irq = 1;
+    chip->failures["irq"] = {0, -707};
+    clockSubUs = 199; pump();
+    assert(chip->irqReads == polls && b->output.empty());
+    clockSubUs = 200; pump();
+    assert(chip->irqReads == polls + 2 && b->output.empty());
+    assert(status(id).rxDiagnostics.tx.invalidReads == invalid + 1);
+    chip->irq = 0;
+    clockMs += 49; clockSubUs = 990; pump();
+    assert(b->output.empty() && chip->irqReads == polls + 3);
+    // Ten us later the deadline forces a final poll, despite the 200 us cap.
+    ++clockMs; clockSubUs = 0;
+    chip->irq = 1; pump();
+    assert(b->output == done(1, 0, UINT32_MAX));
+    assert(status(id).rxDiagnostics.tx.last.elapsedMs == 50);
+    chip->dioOverride = -1;
+    assert(request(b, 0xa3, cookie) == idle);
+    checkLoRa();
+    std::cout << "PASS checked second read, 200 us spacing, timer wrap and final IRQ poll" << std::endl;
+    if (id) {
+        assert(request(a, CMD_SET_CONFIG, settings)==frame(CMD_CONFIG_RESP,settings));
+        for (auto route : {a, Socket{}}) {
+            clockMs += 101;
+            auto& output = route ? a->output : Serial.tx;
+            auto& other = route ? Serial.tx : a->output;
+            assert(request(route,0xa0,duplex)==txActive);
+            const auto peerTx = chip->txStarts;
+            assert(request(b,0xa6,send)==denied && !chip->gfsk);
+            b->output.clear();other.clear();
+            const auto launches = primary->txStarts;
+            assert(request(route,0xa6,send).empty());
+            primary->irq=1;primary->dioOverride=0;++clockMs;pump();
+            assert(output==done(1,0,UINT32_MAX) && other.empty() && b->output.empty());
+            assert(chip->txStarts==peerTx && primary->txStarts==launches+1);
+            primary->dioOverride=-1;
+            assert(request(route,0xa3,cookie)==idle && !primary->gfsk && status(0).txReady);
+            checkLoRa();
+        }
+        std::cout << "PASS Duo RF1 USB/TCP and RF2 TCP isolation, IRQ progress, handback" << std::endl;
+    }
 #endif
 
 #if defined(BOARD_ETHERMESH_1W)

@@ -158,18 +158,25 @@ radio. Hosts should probe capabilities instead of inferring them from versions.
 payloads are limited to 255 bytes; RX frames also carry six metadata bytes.
 Local TX completion is not acknowledgment from a distant peer.
 
-### GDFU on EtherMesh-1W
+### GDFU over USB and TCP
 
-Modem v1.6.0 adds temporary [GFSK packet sessions](docs/protocol.md#gfsk-packet-sessions)
-for 915 MHz GDFU. LoRa remains the default. Use a compatible host for target
-selection and firmware validation. Discovery needs only RX; transfers require
-an explicit duplex session. For TCP transfers set a token on the modem and its
-controller. The Ethernet listener now enforces saved tokens even at startup.
+All current SX1262 modem profiles include temporary [GFSK packet sessions](docs/protocol.md#gfsk-packet-sessions)
+for a compatible controller to discover and update **another device**. LoRa
+remains the default. This does not replace the modem's own OTA or USB updater.
 
-Choose the [correct P4 image](docs/p4-silicon.md) for your silicon revision.
-The [radio API](API.md#get-apiradios) distinguishes active mode and frequency
-from the saved LoRa settings. This feature updates a remote target, not the
-modem itself.
+- USB selects the primary radio, including on serial-only modems. On network
+  models, use the radio's configured TCP port (Duo defaults: RF1 `5055`, RF2
+  `5056`). RF2 must be fitted and enabled. Do not open a second client on a
+  Repeater-owned port.
+- Probe the selected endpoint with `GET_RF_CAPS`, not a board name or version.
+  Discovery is RX-only. TX needs a host-configured radio and an explicit duplex
+  grant. TCP transfers also require a configured token and authentication.
+- Only the 915 MHz preset is implemented. Verify the fitted module, antenna,
+  region, power limits and target bootloader. Firmware support does not prove
+  on-air operation on every board or band.
+
+Network builds report active mode and frequency separately from saved LoRa
+settings in the [radio API](API.md#get-apiradios).
 
 <a id="project-layout"></a>
 <a id="firmware-asset-builds"></a>

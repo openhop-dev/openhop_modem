@@ -9,19 +9,20 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
 
 ### Added
 
-- EtherMesh-1W can temporarily switch from LoRa to the 915 MHz GDFU profile
+- SX1262 modems can temporarily switch from LoRa to the 915 MHz GDFU profile
   for discovery and firmware transfers with a compatible host. Sessions are
   receive-only by default. Half-duplex operation requires an explicit grant
-  and, over TCP, an authenticated connection with a configured token.
+  and, over TCP, an authenticated connection with a configured token. USB
+  controls the primary radio. TCP selects the radio by port, including on Duo.
 - Radio mode and active frequency in the management summary, with session
   counters, receiver recovery information and the last eight GFSK CRC events
   in Stats and the authenticated radio API.
 
 ### Fixed
 
-- EtherMesh-1W now checks latched receive interrupts even when DIO1 stays low,
-  so a pending packet can be delivered instead of blocking a mode change.
-- EtherMesh-1W now honors a saved TCP token on Ethernet-only startup and
+- Check latched RX interrupts and GFSK TX completion when DIO1 stays low,
+  preserving pending packets and avoiding false timeouts.
+- Honor a saved TCP token on Ethernet-only startup and
   reconnect. Check that the controller has the same token before upgrading.
 
 ## [v1.5.0](https://github.com/openhop-dev/openhop_modem/releases/tag/v1.5.0) - 2026-12-11

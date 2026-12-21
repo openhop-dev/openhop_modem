@@ -9,10 +9,6 @@
 #include "rx_boost_control.h"
 #include "agc_maintenance.h"
 
-#if OPENHOP_GFSK_RX && !defined(BOARD_ETHERMESH_DUO) && !defined(BOARD_ETHERMESH_1W) && !defined(BOARD_HELTEC_V3)
-#error "GFSK RX support is limited to EtherMesh-Duo, EtherMesh-1W and Heltec V3"
-#endif
-
 class RadioRuntime {
 public:
     struct Hooks {
@@ -64,17 +60,7 @@ public:
     uint32_t agcResetCount() const { return agcResetCount_; }
     uint32_t lastAgcResetMs() const { return lastAgcResetMs_; }
     RFFrontEnd::Controller& frontEnd() { return *frontEnd_; }
-#if defined(ESP32)
-    void IRAM_ATTR onIrq() {
-#else
-    void onIrq() {
-#endif
-#if OPENHOP_GFSK_TX
-        edgeUs_ = micros();
-#endif
-        irqPending_ = true;
-        irqCount_ = irqCount_ + 1;
-    }
+    void onIrq();
 private:
     enum class Operation : uint8_t { Idle, Cad, AutoCad, Backoff, Tx };
     const uint8_t id_;
@@ -134,11 +120,11 @@ private:
         bool allowed = false, queued = false, air = false, cooling = false;
         bool savedXosc = false;
         uint16_t tag = 0;
-        uint32_t startMs = 0, edgeBase = 0;
+        uint32_t startMs = 0, edgeBase = 0, lastPollUs = 0;
     } gfskTx_;
     void queueGfskTx(const uint8_t*, uint16_t, const ResponseRoute&);
     void serviceGfskTx();
-    void finishGfskTx(uint8_t status, uint32_t us);
+    void finishGfskTx(uint8_t status, const char* reason, uint32_t us = UINT32_MAX);
 #endif
     bool enterGfsk(const ResponseRoute&, uint32_t cookie, uint16_t ttl);
     // RX-only fallback. Neither the candidate nor the poll can complete TX/CAD.

@@ -20,6 +20,42 @@ curl -u admin:YOUR_PASSWORD http://192.168.1.42/api/stats
 
 ## Endpoints
 
+### Management pages and browser OTA
+
+Authenticated `GET /`, `/settings`, `/network`, and `/stats` serve the dashboard,
+settings, network and diagnostics pages. `GET /network` does not save settings.
+ESP32 modems with HTTP upload also have an **OTA** entry at `GET /ota`. The
+setup AP and W5100S gateway do not offer this entry. The latter retains the
+Bluetooth DFU control in Settings.
+
+The sidebar links to the openHop Modem repository in a new tab. On writable
+modems, **Restart modem** opens a confirmation dialog with **Cancel** focused.
+Confirming sends an empty authenticated `POST /reboot`, not a settings save.
+On phones, open **Menu** to find both buttons. Stats pauses its five-second
+refresh while the dialog or phone menu is open. Without JavaScript, use the
+confirmation checkbox in **Settings → Reboot**.
+
+The following ESP32 routes use the same LAN and authentication checks. They do
+not accept a proxy URL or GitHub credentials.
+
+- `GET /ota.js` serves the gzip-compressed updater from flash, only on demand.
+- `GET /api/ota` returns the build (`env`, `version`, `identity`, `chip`,
+  `revision`, `elf`), current `slot`, inactive-slot capacity `room`, per-boot
+  `boot` identifier and `trusted` key-presence flag. `heap_free`, `heap_min`
+  and `heap_largest` are internal heap bytes free now, the low-water mark since
+  startup, and the largest available block. These exclude PSRAM. No polling or
+  history task runs on the modem.
+- `POST /api/ota/check` checks the same origin, current boot and signed release
+  metadata against the installed target and flash layout without writing flash.
+- `POST /api/ota/install` repeats those checks, streams one `firmware` part
+  into the inactive app slot and verifies flash readback before selecting it.
+  Both POSTs require `X-OpenHop-Boot` and `X-OpenHop-Manifest`. An accepted
+  request is not proof of a successful boot. Resolve a lost response with a
+  status read, not a second POST.
+
+The existing manual `POST /update` and ArduinoOTA transports are separate from
+this signed path. See [the OTA contract](docs/browser-ota.md).
+
 ### `GET /api/temp`
 
 Returns only the die temperature plus basic identity.
@@ -94,8 +130,9 @@ The LNA setting controls receive mode; firmware always bypasses the LNA before T
 
 ### `GET /api/radios`
 
-On ESP32 network builds, returns one entry per declared radio slot, including
-disabled or failed owners.
+Returns one entry per declared radio slot on ESP32 network builds, including
+disabled or failed owners. RAK4631 WisMesh Ethernet also exposes this
+read-only view for its single slot; it does not accept `POST /api/radios`.
 Each entry has `id`, `label`, `tcp_port`, `present`, `enabled`, `ready`,
 `tx_ready`, `connected_client_ip`, `radio` and `counters`. `present` describes
 board capability, not physical module detection. IDs and ports never compact
@@ -131,6 +168,8 @@ On GFSK-capable firmware, each entry also includes:
 - `rx_diagnostics`: cached IRQ samples, busy reasons and recovery counters.
   `crc_history` retains up to eight GFSK PHY CRC events, newest first. A CRC
   reject can also count as a drop. Neither identifies a particular sender.
+- `tx_diagnostics`: the last local GFSK TX result and counters for IRQ,
+  timeout and radio faults. Local completion is not a remote acknowledgement.
 
 These fields are read-only. See [radio mode and CRC diagnostics](docs/protocol.md#radio-mode-and-crc-diagnostics)
 for units and reset behavior. Neither a payload nor a session cookie is exposed.

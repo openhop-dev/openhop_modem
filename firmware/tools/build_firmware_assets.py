@@ -201,6 +201,8 @@ BOARD_HEADER_TO_ENV = {
 SHARED_PREFIXES = (
     ".github/workflows/",
     "firmware/src/",
+    "firmware/web/",
+    "firmware/tools/ota_assets.py",
     "firmware/include/",
     "firmware/variants/",
     "firmware/boards/",

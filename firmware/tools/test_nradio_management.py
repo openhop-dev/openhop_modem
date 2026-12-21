@@ -179,15 +179,15 @@ static WebUiShared::Model modelCases(){
   const auto stats=WebUiShared::renderStatsPage(view);
   if(single) {
    assert(dashboard.find("Current connection")!=std::string::npos);
-   assert(dashboard.find("<strong>Radio mode</strong>")<dashboard.find("class='chips'"));
-   assert(dashboard.find("<h3>Radio status") == std::string::npos);
-   assert(stats.find("<h3>Radio</h3><div class='grid'>")!=std::string::npos);
+   assert(dashboard.find("<h2>Radio mode</h2>")!=std::string::npos);
+   assert(dashboard.find("<h2>Radio status") == std::string::npos);
+   assert(stats.find("<h2>Radio</h2><div class='grid'>")!=std::string::npos);
   } else {
    assert(dashboard.find("class='kv radio-status'")!=std::string::npos);
-   assert(stats.find("<h3>Radio endpoints</h3>")!=std::string::npos);
+   assert(stats.find("<h2>Radio endpoints</h2>")!=std::string::npos);
   }
-  assert(stats.find("<h3>Counters</h3><div class='grid'>")<stats.find("<h3>Network</h3>"));
-  assert(stats.find("<h3>Network</h3>")<stats.find("<details class='radio-endpoint' data-gfsk"));
+  assert(stats.find("<h2>Counters</h2><div class='grid'>")<stats.find("<h2>Network</h2>"));
+  assert(stats.find("<h2>Network</h2>")<stats.find("<details class='radio-endpoint' data-gfsk"));
   assert(stats.find("<details class='radio-endpoint' data-gfsk")!=std::string::npos);
   for(const auto* page:{&dashboard,&stats}) {
    assert(page->find("GFSK (GDFU profile)")!=std::string::npos && page->find("Listening")!=std::string::npos);
@@ -199,14 +199,15 @@ static WebUiShared::Model modelCases(){
   assert(stats.find("Saved LoRa")!=std::string::npos && stats.find("910.000 MHz")!=std::string::npos);
  }
 #endif
- const auto html=WebUiShared::renderRootPage(model);
+ const auto html=WebUiShared::renderSettingsPage(model);
+ const auto root=WebUiShared::renderRootPage(model);
  for(unsigned i=0;i<NRADIO_COUNT;++i){
   const auto field="name='rf"+std::to_string(i)+"' value='1'";
   const auto at=html.find(field);assert(at!=std::string::npos);
   assert((html.substr(at+field.size(),8).find("checked")!=std::string::npos)==model.radios[i].enabled);
-  assert(html.find(model.radios[i].connectedClientIp)!=std::string::npos);
+  assert(root.find(model.radios[i].connectedClientIp)!=std::string::npos);
  }
- assert(html.find("203.0.113.254")==std::string::npos&&"multi-owner page must not show legacy primary-only client IP");
+ assert(root.find("203.0.113.254")==std::string::npos&&"multi-owner page must not show legacy primary-only client IP");
  assert(html.find("action='/radios'")!=std::string::npos);
  std::cout<<"PASS models/render N="<<NRADIO_COUNT<<": per-owner config/state/counters/IP, rf2/rf3, swap/disconnect\n";
  return model;
@@ -215,7 +216,7 @@ int main(int argc,char**argv){
  assert(argc>=2);const std::string mode=argv[1];
  if(mode=="http"){httpCases();return 0;}
  auto model=modelCases();
- const auto html=WebUiShared::renderRootPage(model);
+ const auto html=WebUiShared::renderSettingsPage(model);
  if(mode=="wording")assert(html.find("Both radios may be disabled")==std::string::npos&&"N>2 radio selection help must be count neutral");
  if(mode=="emit"){assert(argc==3);std::ofstream(argv[2])<<html;}
 }

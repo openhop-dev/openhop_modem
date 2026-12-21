@@ -1,6 +1,7 @@
 #include "protocol.h"
 #if OPENHOP_GFSK_RX
 #include "radio_runtime.h"
+#include "pa_ramp.h"
 
 namespace {
 constexpr uint8_t version = 1;
@@ -31,10 +32,11 @@ bool RadioRuntime::enterGfsk(const ResponseRoute& route, uint32_t cookie, uint16
         !chip().beginGfskRx(h.use_dio3_tcxo ? h.tcxo_voltage : 0.0f) ||
         !applyBoardOptions(true, true)) return false;
 #if OPENHOP_GFSK_TX
-    // Fixed lowest SX1262 request. E22P PA output is not measured chip power.
+    // Request minimum chip drive; external PA gain is board-dependent.
+    const uint8_t ramp = h.pa_ramp_time_us == 1700 ? RADIOLIB_SX126X_PA_RAMP_1700U : 0;
     // Leaving the TCXO off in standby costs ~5.8 ms from TX_DONE to RX.
     // Keep it running for both the hardware fallback and the RX stage.
-    if (gfskTx_.allowed && (chip().setOutputPower(-9) != RADIOLIB_ERR_NONE ||
+    if (gfskTx_.allowed && (applyOutputPowerAndRamp(chip(), -9, ramp) != RADIOLIB_ERR_NONE ||
                             chip().setStandbyXOSC(true) != RADIOLIB_ERR_NONE)) return false;
 #endif
     bindIrq();
@@ -82,7 +84,13 @@ void RadioRuntime::queueGfskTx(const uint8_t* p, uint16_t len, const ResponseRou
     gfskTx_.queued = true;
 }
 
-void RadioRuntime::finishGfskTx(uint8_t status, uint32_t us) {
+void RadioRuntime::finishGfskTx(uint8_t status, const char* reason, uint32_t us) {
+    // Record the local outcome even if the original route expired during TX.
+    auto& tx = rxDiag_.tx;
+    tx.last.reason = reason;
+    tx.last.status = status;
+    tx.last.tag = gfskTx_.tag;
+    if (status == ERR_RADIO_FAULT) ++tx.radioFaults;
     gfskTx_.air = gfskTx_.queued = false;
     const auto route = gfsk_.route;
     uint8_t result[11]{};
@@ -99,57 +107,116 @@ void RadioRuntime::finishGfskTx(uint8_t status, uint32_t us) {
 }
 
 void RadioRuntime::serviceGfskTx() {
+    auto& tx = rxDiag_.tx;
+    auto& last = tx.last;
+    auto readIrq = [&]() {
+        const auto sample = chip().readIrqChecked();
+        if (!sample.valid) ++tx.invalidReads;
+        return sample;
+    };
+    auto snapshot = [&](const OpenHopSX1262::IrqSample& sample, bool dio1) {
+        last.atMs = millis();
+        last.sampled = true;
+        last.flags = sample.flags;
+        last.spiResult = sample.spiResult;
+        last.valid = sample.valid;
+        last.dio1 = dio1;
+    };
     if (gfskTx_.queued) {
         if (!gfskLive()) return;
-        if (uint32_t(millis()-gfsk_.since) >= uint32_t(gfsk_.ttl-60) || replyPending_ ||
-            !hooks_.canReply(gfsk_.route)) { finishGfskTx(ERR_RADIO_BUSY, UINT32_MAX); return; }
-        const auto irq = chip().readIrqChecked();
-        if (!irq.valid || irq.flags || chip().dio1Asserted()) {
-            finishGfskTx(ERR_CHANNEL_BUSY, UINT32_MAX); return;
+        last = {};
+        last.atMs = millis();
+        if (uint32_t(last.atMs-gfsk_.since) >= uint32_t(gfsk_.ttl-60) || replyPending_ ||
+            !hooks_.canReply(gfsk_.route)) { finishGfskTx(ERR_RADIO_BUSY, "queue_busy"); return; }
+        const auto irq = readIrq();
+        const bool busyPin = chip().dio1Asserted();
+        if (!irq.valid || irq.flags || busyPin) {
+            snapshot(irq, busyPin);
+            finishGfskTx(ERR_CHANNEL_BUSY, "channel_busy"); return;
         }
         frontEnd_->prepareStandby();
         if (!chip().stageGfskTx(txPayload_, txLength_)) {
-            finishGfskTx(ERR_RADIO_FAULT, UINT32_MAX); return;
+            finishGfskTx(ERR_RADIO_FAULT, "stage_fault"); return;
         }
         if (!gfskLive()) return;
-        if (uint32_t(millis()-gfsk_.since) >= uint32_t(gfsk_.ttl-50) || chip().dio1Asserted()) {
-            finishGfskTx(ERR_RADIO_FAULT, UINT32_MAX); return;
+        // Stage clears the old IRQs. Verify that baseline before arming the
+        // low-pin poller: a persistent old TX_DONE must not qualify this tag.
+        const auto staged = readIrq();
+        const bool stagedPin = chip().dio1Asserted();
+        if (!staged.valid || staged.flags || stagedPin ||
+            uint32_t(millis()-gfsk_.since) >= uint32_t(gfsk_.ttl-50)) {
+            snapshot(staged, stagedPin);
+            finishGfskTx(ERR_RADIO_FAULT, "prelaunch_fault"); return;
         }
         irqPending_ = false;
         gfskTx_.edgeBase = irqCount_;
         gfskTx_.startMs = millis();
+        gfskTx_.lastPollUs = micros();
         gfskTx_.queued = false;
         gfskTx_.cooling = gfskTx_.air = true;
         frontEnd_->prepareTransmit();
-        if (!chip().launchGfskTx()) finishGfskTx(ERR_RADIO_FAULT, UINT32_MAX);
+        if (!chip().launchGfskTx()) finishGfskTx(ERR_RADIO_FAULT, "launch_fault");
         return;
     }
-    // No host/socket operation, logging, or SPI in the ISR. The DIO level and
-    // checked terminal word, not the timestamp, determine success.
-    bool sent = false, timedOut = false;
-    if (chip().dio1Asserted()) {
-        const auto irq = chip().readIrqChecked();
-        sent = irq.valid && irq.flags == RADIOLIB_SX126X_IRQ_TX_DONE;
-        timedOut = irq.valid && irq.flags == RADIOLIB_SX126X_IRQ_TIMEOUT;
+    // Only while a GFSK TX is in flight. No SPI in the ISR or busy wait.
+    // The hardware can latch TIMEOUT without routing it to DIO1. Always
+    // take a final sample at the existing guard, even inside the poll gap.
+    constexpr uint32_t pollUs = 200;
+    const bool dio1 = chip().dio1Asserted();
+    const bool deadline = uint32_t(millis() - gfskTx_.startMs) >= 50;
+    if (!dio1) {
+        const uint32_t nowUs = micros();
+        if (!deadline && uint32_t(nowUs - gfskTx_.lastPollUs) < pollUs) return;
+        gfskTx_.lastPollUs = nowUs;
     }
-    if (!sent && !timedOut && uint32_t(millis()-gfskTx_.startMs) < 50) return;
-    const bool observed = irqCount_ != gfskTx_.edgeBase;
+    auto irq = readIrq();
+    // Only an exact TX terminal belongs here. A low pin also requires a
+    // matching second transaction; never substitute a different terminal.
+    constexpr auto done = RADIOLIB_SX126X_IRQ_TX_DONE;
+    constexpr auto timeout = RADIOLIB_SX126X_IRQ_TIMEOUT;
+    bool terminal = irq.valid && (irq.flags == done || irq.flags == timeout);
+    bool unstable = false;
+    if (terminal && !dio1) {
+        const auto first = irq.flags;
+        irq = readIrq();
+        unstable = irq.valid && irq.flags != first;
+        if (unstable) ++tx.unstableReads;
+        terminal = irq.valid && !unstable;
+    }
+    if (!terminal && !deadline) return;
+    const bool sent = terminal && irq.flags == done;
+    snapshot(irq, dio1); // RX rearm clears the hardware latch
+    last.elapsedMs = last.atMs - gfskTx_.startMs;
+    last.edgeDelta = irqCount_ - gfskTx_.edgeBase;
     const uint32_t edge = edgeUs_;
     irqPending_ = false;
     if (sent) ++counters_.tx_count;
-    lastTxMs_ = lastPacketMs_ = millis();
+    lastTxMs_ = lastPacketMs_ = last.atMs;
     frontEnd_->prepareReceive();
     // RadioLib's RX stage enters standby, clears IRQs, reinstates 255-byte
     // variable packet mode and switches DIO1 back to the RX mask.
     const bool rearmed = chip().armGfskRx() && chip().confirmGfskRx();
-    const uint32_t turnaround = (sent && observed) ? uint32_t(micros()-edge) : UINT32_MAX;
-    // Count local TX_DONE only, after the latency-sensitive rearm and stamp.
-    if (sent) ++rxDiag_.gfskTx;
+    const uint32_t turnaround = (sent && dio1 && last.edgeDelta) ? uint32_t(micros()-edge) : UINT32_MAX;
+    last.rearmAttempted = true;
+    last.rearmed = rearmed;
+    const char* reason;
+    if (sent) {
+        ++rxDiag_.gfskTx;
+        if (!dio1) ++tx.lowDioDone;
+        reason = dio1 ? "tx_done" : "low_dio_done";
+    } else if (terminal) {
+        ++tx.chipTimeouts;
+        reason = "chip_timeout";
+    } else {
+        ++tx.deadlines;
+        reason = !irq.valid ? "invalid_irq" : unstable ? "unstable_irq" :
+                 irq.flags ? "unexpected_irq" : "deadline";
+    }
     if (!rearmed) {
         ++rxDiag_.rearmFailures;
-        finishGfskTx(ERR_RADIO_FAULT, UINT32_MAX); return;
+        finishGfskTx(ERR_RADIO_FAULT, reason); return;
     }
-    finishGfskTx(sent ? 0 : ERR_TX_TIMEOUT, turnaround);
+    finishGfskTx(sent ? 0 : ERR_TX_TIMEOUT, reason, turnaround);
 }
 #endif
 

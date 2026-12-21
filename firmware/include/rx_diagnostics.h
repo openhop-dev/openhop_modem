@@ -43,7 +43,29 @@ struct GfskCrcHistory {
     }
 };
 
+#if OPENHOP_GFSK_TX
+// One per-owner observation, retained across handback. No cookie or payload.
+struct GfskTxObservation {
+    const char* reason = nullptr;
+    uint32_t atMs = 0, elapsedMs = 0, edgeDelta = 0;
+    uint16_t tag = 0, flags = 0;
+    int16_t spiResult = 0;
+    uint8_t status = 0;
+    bool sampled = false, valid = false, dio1 = false;
+    bool rearmAttempted = false, rearmed = false;
+};
+
+struct GfskTxDiagnostics {
+    GfskTxObservation last;
+    uint32_t lowDioDone = 0, chipTimeouts = 0, deadlines = 0;
+    uint32_t radioFaults = 0, invalidReads = 0, unstableReads = 0;
+};
+#endif
+
 struct RxDiagnostics {
+#if OPENHOP_GFSK_TX
+    GfskTxDiagnostics tx;
+#endif
     GfskCrcHistory crcHistory;
     // The active PHY is distinct from the retained LoRa configuration. These
     // fields are materialized only on a snapshot, not by the ISR or RF path.

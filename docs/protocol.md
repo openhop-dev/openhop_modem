@@ -12,12 +12,21 @@ primary-radio-only.
 
 ## GFSK packet sessions
 
-Starting with modem v1.6.0, the two EtherMesh-1W firmware profiles include
-GFSK session v1 over the existing framed transport. Use `ethermesh_1w` for
-ESP32-P4 v0.1–v1.99 and `ethermesh_1w_v3` for v3.1–v3.99. They share a
-runtime suffix, **not** a bootloader or firmware image. Other release targets,
-including EtherMesh-Duo, do not advertise GFSK. This is an additive extension:
-normal clients continue using LoRa without a mode negotiation.
+All current SX1262 modem builds include GFSK session v1 over the existing
+framed protocol. Ordinary clients stay in LoRa without negotiation. A board
+name is not a capability check: probe the selected, enabled radio. The preset
+is **915 MHz only**; verify the installed radio, filters, antenna and regional
+rules before use. Build support does not certify the physical RF path.
+
+| Connection | Radio selection |
+|---|---|
+| USB serial or wired protocol UART where fitted | Primary only, including serial-only nRF52 boards. |
+| Wi-Fi or Ethernet TCP | One configured port per radio; W5100S has one port. |
+| EtherMesh-Duo | RF1 over USB or its TCP port (default `5055`); enabled RF2 over its TCP port (default `5056`). |
+
+A disabled port's radio cannot be revived by a session request. Never move a
+session to a different port or transport. Select the [matching P4 image](p4-silicon.md)
+by board and chip revision, not the displayed suffix.
 
 A compatible controller can temporarily switch its radio to the 915 MHz
 GDFU profile. Discovery is receive-only. Sending requires an explicit duplex
@@ -26,7 +35,7 @@ validation, update policy, retries and confirmation of installation. These
 commands never flash the modem itself. Never substitute a LoRa TX request.
 If a Repeater owns the port, use its radio lease rather than a second client.
 
-**Upgrading an Ethernet-only modem:** the EtherMesh-1W listener now enforces
+**Upgrading an Ethernet-only modem:** the listener now enforces
 any stored TCP token, including after a late link-up. Configure the same
 token at the controller before upgrading. An open listener permits RX sessions
 but rejects GFSK TX. TCP has no transport encryption; use a trusted network.
@@ -95,11 +104,12 @@ RENEW 10 s   aa a2 06 00 34 12 56 78 10 27 99 5b
 EXIT         aa a3 04 00 34 12 56 78 7f 7a
 ```
 
-### Optional half-duplex TX (EtherMesh-1W)
+### Optional half-duplex TX
 
 Use a suitable antenna or rated load, and only permitted frequencies, power
 and airtime. The SX1262 drive request is fixed at **−9 dBm**. This is not
-the output power of the E22P amplifier. LoRa CAD and automatic regulatory
+the radiated power of a board with a PA. The modem preserves the carrier’s
+RF switch and PA ramp policy. LoRa CAD and automatic regulatory
 airtime management do not apply to this GFSK profile.
 
 1. Confirm `GET_RF_CAPS & 0x30 == 0x30` (bit 5 is `RF_CAP_GFSK_TX`). TCP
@@ -124,12 +134,25 @@ airtime management do not apply to this GFSK profile.
    and radio fault; a radio fault attempts LoRa restoration. Check `A1`
    before proceeding. Ignore stale cookies and handle `A5` independently.
 5. The chip timeout is 40 ms and the software guard is 50 ms. During the
-   bounded on-air operation the single-radio loop prioritizes IRQ service over
-   host I/O. Finish an in-flight operation before releasing the radio; do not
+   bounded on-air operation the loop services all radio IRQs before resuming
+   normal host I/O. A peer can still see extra latency. Finish an in-flight operation before releasing the radio; do not
    deliver its result to a replacement connection. Re-arm locally before
    writing to the host. XOSC standby and TX fallback stay active in the duplex
    lease to avoid a cold oscillator start; LoRa initialization restores the
    previous setting. The radio's TX count includes checked GFSK TX_DONEs.
+
+For GFSK duplex TX only, the staged IRQ word must be clear before
+`SetTx`. DIO1 high uses one checked terminal read. While DIO1 is low the
+cooperative loop polls at most once per 200 µs, plus a final sample at the
+50 ms deadline. A candidate `TX_DONE` (`0x0001`) or chip `TIMEOUT` (`0x0200`)
+with DIO1 low needs a second matching, valid read in the same pass. Invalid,
+mixed or changing words are not confirmation. Low-pin completions report
+`FFFFFFFF` for `rearm_us`, even if there was an ISR notification. No packet
+is replayed, no guard is extended, and LoRa TX/CAD still require DIO1.
+
+Do **not** infer a failed on-air transmission from `04` or `10`. A receiver
+may already have acted on a packet such as START. Reconcile the target's
+state independently before deciding how to recover.
 
 Offline frame examples (a two-byte opaque test packet, illustrative timing):
 
@@ -168,8 +191,8 @@ policy, not the temporary session.
 
 ### Radio mode and CRC diagnostics
 
-Authenticated `GET /api/radios` adds an `operating` object per radio when
-GFSK RX is compiled in. Read `mode`, `activity` and `active_frequency_hz`
+On network boards, authenticated `GET /api/radios` adds an `operating`
+object per radio. Serial-only hosts use `GFSK_STATUS` and framed results. Read `mode`, `activity` and `active_frequency_hz`
 (null when not operating). `radio` remains the retained LoRa profile, not
 the active GFSK frequency. `tx_ready` describes LoRa readiness. For GFSK,
 `operating.session` gives `profile` (3 = 915 MHz), `duplex`, `remaining_ms`
@@ -180,6 +203,27 @@ GDFU profile identifies a packet preset, not an update or target identity.
 Short-lived queued, on-air and synchronous restore states may fall between
 management samples. The dashboard updates only its radio rows; Stats shows
 saved settings and separate boot counters, including `rx_diagnostics.gfsk_tx`.
+
+On duplex builds `tx_diagnostics` on the same endpoint reports boot-wide
+`low_dio_done`, `chip_timeouts`, `deadlines`, `radio_faults`, `invalid_reads`
+and `unstable_reads` (a contradictory but valid confirmation read). Read
+counts are transactions, not packets. `last` is null before an outcome and
+retains the last local queued TX outcome across handback. It has no cookie or
+packet data; `tag` is lease-local, `at_ms` and `edge_delta` wrap, `elapsed_ms`
+starts at launch, and `status` is the local A7 code even if the session lost
+its reply route. `sampled`, `irq_valid`, `spi_result`, `flags` and `dio1`
+describe the last checked sample **before** RX rearm. Interpret flags only
+when sampled and valid. DIO1 is the sampled level, not an electrical trace.
+
+- `tx_done` / `low_dio_done`: checked local completion. `rearm_attempted`
+  and `rearmed` distinguish an RX restart failure (`10`) from success (`00`).
+  A local completion and a radio fault can both count for the same request.
+- `chip_timeout`: checked hardware timeout. `deadline`, `unexpected_irq`,
+  `invalid_irq` and `unstable_irq` describe the final software guard sample
+  without a confirmed terminal. All retain `04` if RX rearm succeeded.
+- `queue_busy`, `channel_busy`, `stage_fault`, `prelaunch_fault` and
+  `launch_fault` occur before normal completion monitoring. An error from
+  the launch command alone does not prove the radio stayed silent.
 
 `rx_diagnostics.crc_history` holds the last eight GFSK PHY CRC events per
 radio, newest first. The RX service snapshots the checked IRQ before rearm;
@@ -199,8 +243,8 @@ frame CRC, ordinary LoRa errors and application CRC32.
 
 ### Offline checks and passive bench probe
 
-`OPENHOP_GFSK_RX` and `OPENHOP_GFSK_TX` are set in the 1W PlatformIO
-profile and inherited by its v3 build. The native tests also exercise
+`OPENHOP_GFSK_RX` and `OPENHOP_GFSK_TX` are common PlatformIO flags
+for ESP32 and nRF52. The native tests also exercise
 receive-only configurations, independent owners and unsupported builds.
 `test_gfsk_profiles.py` checks the actual resolved PlatformIO flags; set
 `PIO` to the executable if it is not on PATH.
@@ -213,9 +257,13 @@ with openHop Core installed, or its `src` on `PYTHONPATH` with dependencies:
 
 ```sh
 python3 tools/test_gfsk_profiles.py
+python3 tools/test_gfsk_tcp_auth.py
+python3 tools/test_gfsk_w5100s.py
 python3 tools/test_gfsk_session.py
 python3 tools/test_gfsk_radiolib.py
 python3 tools/test_gfsk_radiolib.py --board ethermesh_1w --tx
+python3 tools/test_gfsk_radiolib.py --board ethermesh_duo --tx
+python3 tools/test_gfsk_radiolib.py --board lilygo_tbeam_1w --tx
 python3 tools/test_gfsk_probe.py
 python3 tools/gfsk_probe.py
 ```
@@ -295,7 +343,7 @@ and keep asynchronous RX/log events separate from command replies.
 | 0x96 | OTA_APPLY | reserved; no activation implemented |
 | 0x98 | OTA_ABORT | — (v0.7) |
 | 0xA0–0xA3 | GFSK_ENTER / STATUS / RENEW / EXIT | [GFSK session controls](#packet-and-session-contract) |
-| 0xA6 | GFSK_TX | [Cookie, tag and packet](#optional-half-duplex-tx-ethermesh-1w) |
+| 0xA6 | GFSK_TX | [Cookie, tag and packet](#optional-half-duplex-tx) |
 | 0xFF | PING | — |
 
 v0.8 frame commands probe and set the AGC reset interval on every radio board, the FEM RX LNA on Heltec V4.3 and Station G3, the FEM TX PA on Station G3, and SX1262 boosted RX gain on every radio board; other boards report those bits clear, reject the matching set with `ERR_UNSUPPORTED` (`0x0F`), and these frame writes are not stored in NVS.

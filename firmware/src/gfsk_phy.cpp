@@ -25,7 +25,9 @@ bool OpenHopSX1262::stageGfskTx(const uint8_t* data, size_t len) {
            stageMode(RADIOLIB_RADIO_MODE_TX, &cfg) == RADIOLIB_ERR_NONE;
 }
 bool OpenHopSX1262::launchGfskTx() {
-    // EtherMesh uses the chip's DIO2 switch, no external TX/RX GPIOs.
+    // Mirror RadioLib launchMode's per-module switch transition (including
+    // external RXEN/CTRL) even though we issue the bounded SetTx ourselves.
+    getMod()->setRfSwitchState(txMode);
     // Use a finite 40 ms chip watchdog (64 ticks/ms), not launchMode's
     // unbounded SetTx and BUSY loop. Longest permitted packet is <27 ms.
     return setTx(40U * 64U) == RADIOLIB_ERR_NONE;
