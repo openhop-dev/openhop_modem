@@ -103,8 +103,13 @@ separate credential and starts empty on fresh firmware. Set the HTTP password
 and TCP token before using a shared LAN. The firmware admits only the source
 ranges defined in its LAN filter; framing and authentication do not provide TLS.
 
-The multi-radio Home page shows status. Stats holds per-radio detail, and
-Settings holds network/security and optional-radio selection. See the
+The WebUI opens in dark mode. Select the sun or moon next to **openHop Modem**
+for light or dark mode. The browser saves the choice for that address, not on
+the modem. If browser storage is blocked, the switch still works on the current
+page. The WebUI asks Dark Reader to leave both themes unchanged.
+
+Dashboard shows status, Stats shows per-radio details, and Settings holds
+security and optional-radio selection. Use Network for network settings. See the
 [HTTP API](API.md) and [networking reference](docs/networking.md) for admission,
 DHCP routes, Wi-Fi recovery and authentication behavior.
 

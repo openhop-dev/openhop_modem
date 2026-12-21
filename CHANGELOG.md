@@ -14,6 +14,8 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
   receive-only by default. Half-duplex operation requires an explicit grant
   and, over TCP, an authenticated connection with a configured token. USB
   controls the primary radio. TCP selects the radio by port, including on Duo.
+- A light/dark switch next to **openHop Modem** in the WebUI. Dark is the
+  default, and each browser remembers its choice for that modem address.
 - Radio mode and active frequency in the management summary, with session
   counters, receiver recovery information and the last eight GFSK CRC events
   in Stats and the authenticated radio API.

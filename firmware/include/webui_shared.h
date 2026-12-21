@@ -9,6 +9,9 @@
 
 namespace WebUiShared {
 
+// Shared pre-paint theme and base colors, including short result pages.
+extern const char pageHead[];
+
 struct Capabilities {
     bool wifi = false;
     bool ethernet = false;

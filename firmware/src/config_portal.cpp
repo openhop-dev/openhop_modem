@@ -153,7 +153,8 @@ static void handleSave() {
 
     if (newCfg.ssid.length() == 0) {
         Serial.println("[Portal] Save rejected: empty SSID");
-        String err = F("<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;max-width:480px;margin:2em auto;padding:0 1em'>"
+        String err(WebUiShared::pageHead);
+        err += F("<title>SSID missing</title></head><body style='max-width:480px;margin:2em auto;padding:0 1em'>"
                        "<h2>SSID missing</h2>"
                        "<p>Select a network from the dropdown (not the '-- select --' entry) "
                        "or type one in the manual field. Password alone is not enough.</p>"
@@ -167,7 +168,8 @@ static void handleSave() {
     Serial.printf("[Portal] Saved to NVS, rebooting into STA for '%s'\n",
                   newCfg.ssid.c_str());
 
-    String body = F("<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;text-align:center;margin-top:3em'>"
+    String body(WebUiShared::pageHead);
+    body += F("<title>Saved</title></head><body style='text-align:center;margin-top:3em'>"
                     "<h2>Saved. Rebooting…</h2>"
                     "<p>Device will attempt to join <b>");
     body += WebUiShared::htmlEscape(newCfg.ssid.c_str()).c_str();

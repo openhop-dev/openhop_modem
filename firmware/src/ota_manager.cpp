@@ -82,38 +82,15 @@ static bool saveHttpPassword(const String& password) {
 
 static void sendSimplePage(const __FlashStringHelper* title,
                            const __FlashStringHelper* heading,
-                           const __FlashStringHelper* message) {
-    String messageStr(message);
-    String body = F("<!DOCTYPE html><html><head><meta charset='utf-8'>"
-                    "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-                    "<title>");
-    body += String(title);
-    body += F("</title></head>"
-              "<body style='font-family:system-ui,sans-serif;max-width:540px;"
-              "margin:2em auto;padding:0 1em;color:#222'>"
-              "<h2>");
-    body += String(heading);
-    body += F("</h2><p>");
-    body += messageStr;
-    body += F("</p><p><a href='/'>Back to OTA page</a></p></body></html>");
-    httpServer->send(200, "text/html; charset=utf-8", body);
-}
-
-static void sendSimplePage(const __FlashStringHelper* title,
-                           const __FlashStringHelper* heading,
                            const String& message) {
-    String body = F("<!DOCTYPE html><html><head><meta charset='utf-8'>"
-                    "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-                    "<title>");
+    String body(WebUiShared::pageHead);
+    body += F("<title>");
     body += String(title);
-    body += F("</title></head>"
-              "<body style='font-family:system-ui,sans-serif;max-width:540px;"
-              "margin:2em auto;padding:0 1em;color:#222'>"
-              "<h2>");
+    body += F("</title></head><body style='max-width:540px;margin:2em auto;padding:0 1em'><h2>");
     body += String(heading);
     body += F("</h2><p>");
     body += message;
-    body += F("</p><p><a href='/'>Back to OTA page</a></p></body></html>");
+    body += F("</p><p><a href='/'>Back to dashboard</a></p></body></html>");
     httpServer->send(200, "text/html; charset=utf-8", body);
 }
 
@@ -1756,16 +1733,8 @@ static void handleHostnameSave() {
                   httpServer->client().remoteIP().toString().c_str(),
                   requested.c_str());
 
-    String body = F("<!DOCTYPE html><html><head><meta charset='utf-8'>"
-                    "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-                    "<title>Hostname saved</title></head>"
-                    "<body style='font-family:system-ui,sans-serif;max-width:540px;"
-                    "margin:2em auto;padding:0 1em;color:#222'>"
-                    "<h2>Hostname saved</h2>"
-                    "<p>The modem will reboot now and come back with the updated hostname.</p>"
-                    "<p><a href='/'>Back to OTA page</a></p>"
-                    "</body></html>");
-    httpServer->send(200, "text/html; charset=utf-8", body);
+    sendSimplePage(F("Hostname saved"), F("Hostname saved"),
+                   F("The modem will reboot now and come back with the updated hostname."));
     delay(500);
     ESP.restart();
 }

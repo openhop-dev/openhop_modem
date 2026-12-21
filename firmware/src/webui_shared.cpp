@@ -4,6 +4,21 @@
 #include <type_traits>
 
 namespace WebUiShared {
+
+// Read the preference before paint, never from the OS. Storage can be
+// unavailable in private windows, so it must not be needed for switching.
+const char pageHead[] =
+    "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='darkreader-lock'>"
+    "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+    "<script id='appearance'>try{if(localStorage.ohTheme=='light')document.documentElement.classList.add('light')}catch{}</script>"
+    "<style>"
+    ":root{color-scheme:dark;--bg:#05070d;--box:#0d121f;--line:#1f2937;--edge:#374151;--dim:#94a3b8;--blue:#60a5fa;--ink:#f8fafc;"
+    "--fg:#cbd5e1;--act:#93c5fd;--ok:#86efac;--warn:#fcd34d;--bad:#fca5a5}"
+    ":root.light{color-scheme:light;--bg:#f3f6fb;--box:#fff;--line:#d8e1ed;--edge:#77889b;--dim:#4b5c72;--blue:#1555a8;--ink:#101d32;"
+    "--fg:#30435b;--act:#144797;--ok:#08603d;--warn:#783b05;--bad:#991b1b}"
+    "body{background:var(--bg);color:var(--fg);margin:0;font:15px/1.45 system-ui,sans-serif;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}"
+    "a,[data-mode]{color:var(--blue)}</style>";
+
 namespace {
 
 std::string quote(const std::string& value) { return "\"" + jsonEscape(value) + "\""; }
@@ -87,69 +102,82 @@ void appendKv(std::string& body, const char* key, const std::string& value) {
 constexpr char baseCss[] =
     "*{box-sizing:border-box}"
     "[hidden]{display:none!important}"
-    ":root{color-scheme:dark;--bg:#05070d;--panel:#0d121f;--line:#1f2937;--edge:#374151;--muted:#94a3b8;--blue:#60a5fa;--ink:#f8fafc}"
-    "body{background:var(--bg);color:#cbd5e1;margin:0;font:15px/1.45 system-ui,sans-serif;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}"
-    "h1,h2,h3{color:#fff;font-weight:600;margin:22px 0 10px;font-size:18px}"
+    "h1,h2,h3{color:var(--ink);font-weight:600;margin:22px 0 10px;font-size:18px}"
     "h1{font-size:26px;margin:0}"
     "p{margin:.55em 0}"
-    ".m,.hint,.k,dt{color:var(--muted);font-size:14px;font-weight:400}"
+    ".m,.hint,.k,dt{color:var(--dim);font-size:14px;font-weight:400}"
     ":focus-visible{outline:2px solid var(--blue);outline-offset:2px}"
-    "code{color:#cbd5e1;background:var(--bg);border-radius:4px;padding:2px 4px}"
-    "a,[data-mode]{color:var(--blue)}"
-    ".brand{display:block;font-size:18px;color:var(--ink)}";
+    "header{display:flex;align-items:center;gap:4px}"
+    ".brand{margin-right:auto;font-size:16px;color:var(--ink)}"
+    "#theme{margin:0;padding:10px;line-height:0;border:0;border-radius:8px;cursor:pointer;color:inherit;background:none}"
+    "#theme:hover{background:var(--line)}"
+    "svg{width:20px;height:20px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}";
+
+// The icon and accessible name describe the action. Only clicks persist.
+constexpr char brandHeader[] =
+    "<header><strong class='brand'>openHop Modem</strong>"
+    "<button id='theme' type='button' hidden><svg viewBox='0 0 24 24' aria-hidden='true'><path/></svg></button>"
+    "<script id='theme-switch'>{const b=document.getElementById('theme'),c=document.documentElement.classList;"
+    "const icon=l=>{b.title=b.ariaLabel=l?'Switch to dark mode':'Switch to light mode';"
+    "b.querySelector('path').setAttribute('d',l?'M21 13A9 9 0 1 1 11 3A8 8 0 0 0 21 13Z':"
+    "'M17 12a5 5 0 1 1-10 0a5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1m12-12 1-1')};"
+    "icon(c.contains('light'));b.hidden=false;b.onclick=()=>{let l=c.toggle('light');icon(l);"
+    "try{localStorage.ohTheme=l?'light':'dark'}catch{}}}</script></header>";
 
 constexpr char formCss[] =
-    "label{display:block;margin:.8em 0 .3em;font-weight:500}"
+    "code{background:var(--bg);border-radius:4px;padding:2px 4px}"
     "input,select,button{font:inherit;border:1px solid var(--edge);border-radius:7px;background:var(--bg);color:var(--ink);padding:9px 11px;max-width:100%}"
     "input,select{width:100%;min-width:0;font-size:16px}"
-    "input::placeholder{color:var(--muted)}"
+    "button{background:#60a5fa26;color:var(--act);border-color:#60a5fa80;font-weight:600;margin:12px 0 4px;cursor:pointer}"
+    "button:enabled:hover{border-color:currentColor}"
+    "button:enabled:active{filter:brightness(.9)}"
+    "button:disabled{color:var(--dim);background:var(--line);border-color:var(--edge);cursor:not-allowed}";
+
+constexpr char fieldsCss[] =
+    "label{display:block;margin:.8em 0 .3em;font-weight:500}"
+    "input::placeholder{color:var(--dim)}"
     "input[type=checkbox]{width:17px;height:17px;accent-color:var(--blue);vertical-align:middle;margin:0 6px 0 0;flex:none}"
     ".checkline{display:flex;align-items:center;margin-top:10px}"
     ".checkline label{margin:0}"
-
-    "button{background:#60a5fa26;color:#93c5fd;border-color:#60a5fa80;font-weight:600;margin:12px 0 4px;cursor:pointer}"
-    ".danger{background:#f8717126;color:#fca5a5;border-color:#f8717180}"
-    ".restart{background:#f59e0b26;color:#fcd34d;border-color:#f59e0b80}"
-    "button:hover:not(:disabled){filter:brightness(1.22)}"
-    "button:active:not(:disabled){filter:brightness(.9)}"
-    "button:disabled{color:var(--muted);background:var(--line);border-color:var(--edge);cursor:not-allowed}"
-    "input[readonly]{color:var(--muted)}";
+    "input[readonly]{color:var(--dim)}";
 
 constexpr char layoutCss[] =
-    ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}"
-    ".grid>*,section{min-width:0}"
-    "summary:active,nav a:active{background:var(--edge)}"
-    ".kv,details,.summary{background:var(--panel);border:1px solid var(--line);border-radius:10px}"
-    ".kv{padding:13px 16px}"
-    ".k{display:block;margin-bottom:4px}"
-    ".v{display:block;color:var(--ink);font-weight:600;overflow-wrap:anywhere}"
+    ".kv,details,.summary{background:var(--box);border:1px solid var(--line);border-radius:10px}"
     "details{margin-bottom:9px}"
     "summary{cursor:pointer;font-weight:600;list-style:none;padding:15px 17px;border-radius:inherit;display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--ink)}"
     "summary::-webkit-details-marker{display:none}"
-    "summary:after{content:'';width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 3px 4px;flex:none}"
+    "summary:after{content:'';width:7px;height:7px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 3px 4px;flex:none}"
     "details[open]>summary:after{transform:rotate(225deg);border-color:var(--blue);margin:5px 3px 0}"
-    ".inside{padding:0 17px 14px}"
+    ".inside{padding:0 17px 14px}";
+
+constexpr char gridCss[] =
+    ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}"
+    ".grid>*,section{min-width:0}";
+
+constexpr char valuesCss[] =
+    ".kv{padding:13px 16px}"
+    ".k{display:block;margin-bottom:4px}"
+    ".v{display:block;color:var(--ink);font-weight:600}"
     ".radio-endpoint .inside{margin-top:.75em}"
     ".inside .kv{background:var(--bg)}";
 
 constexpr char menuCss[] =
-    "aside{position:fixed;inset:0 auto 0 0;width:236px;border-right:1px solid var(--line);padding:28px 16px 18px;display:flex;flex-direction:column;overflow:auto;background:var(--bg)}"
-    "aside .brand{padding-left:14px}"
-    "nav{display:grid;gap:6px;margin:24px 0}"
-    "nav a{display:flex;align-items:center;gap:13px;padding:12px 14px;border-radius:9px;text-decoration:none;color:#cbd5e1;font-weight:500}"
+    "aside{position:fixed;inset:0 auto 0 0;width:236px;border-right:1px solid var(--line);padding:21px 16px 18px;display:flex;flex-direction:column;overflow:auto;background:var(--bg)}"
+    "aside .brand{padding-left:4px}"
+    "nav{display:grid;gap:6px;margin:17px 0 24px}"
+    "aside a{text-decoration:none;color:inherit}nav a{gap:13px;padding:12px 14px;border-radius:9px;font-weight:500}"
     "nav a:hover,summary:hover{background:var(--line)}"
-    "nav [aria-current]{background:#60a5fa20;color:#93c5fd;font-weight:600}"
-    "aside svg{width:20px;height:20px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}"
+    "nav [aria-current]{background:#60a5fa20;color:var(--act);font-weight:600}"
     ".tools{margin-top:auto;display:grid;gap:8px}"
-    ".tools>*,dialog button{display:flex;align-items:center;justify-content:center;gap:8px;padding:0 10px;margin:0;min-height:42px;border:1px solid var(--edge);border-radius:7px;background:var(--panel);color:#cbd5e1;font:600 14px/1.3 system-ui,sans-serif;text-decoration:none;cursor:pointer}"
-    ".tools svg{width:16px;height:16px}.tools a svg{width:14px;height:14px;color:var(--muted)}"
+    "nav a,.tools>*,dialog button{display:flex;align-items:center}.tools>*,dialog button{justify-content:center;gap:8px;padding:0 10px;margin:0;min-height:42px;border:1px solid var(--edge);border-radius:7px;background:var(--box);color:inherit;font:inherit;font-size:14px;font-weight:600;cursor:pointer}"
+    ".tools svg{width:16px;height:16px}.tools a svg{color:var(--dim)}"
     ".tools a:hover,dialog button:hover{border-color:#64748b;background:var(--line)}"
-    "#restart{color:#fcd34d;background:#f59e0b20;border-color:#f59e0b73}"
+    "#restart{color:var(--warn);background:#f59e0b20;border-color:#f59e0b73}"
     "#restart:hover{background:#f59e0b32;border-color:#d59832}"
     "dialog:not([open]){display:none}"
-    "dialog{width:min(390px,100% - 32px);padding:22px;border-radius:12px;background:var(--panel);color:inherit;border:1px solid var(--edge)}"
+    "dialog{width:min(390px,100% - 32px);padding:22px;border-radius:12px;background:var(--box);color:inherit;border:1px solid var(--edge)}"
     "dialog::backdrop{background:#020409bf}dialog h2{margin:0 0 10px;font-size:20px;line-height:1.3}"
-    "dialog p{margin:0;line-height:1.5;text-wrap:pretty}dialog form{display:flex;flex-wrap:wrap;justify-content:end;gap:10px;margin-top:22px}"
+    "dialog p{margin:0}dialog form{display:flex;flex-wrap:wrap;justify-content:end;gap:10px;margin-top:22px}"
     "dialog button{background:var(--bg);padding:0 15px}dialog button[type=submit]{background:#fcd34d;border-color:#fcd34d;color:#221703}"
     ".tools :disabled,dialog :disabled{opacity:.55;cursor:wait}"
     "@media(max-width:760px){.tools,aside footer{grid-column:1/-1;margin-top:14px}"
@@ -160,15 +188,17 @@ constexpr char menuCss[] =
     "footer span{display:block}"
     "main{margin-left:236px;padding:32px 4vw 48px;max-width:1100px}"
     "aside details{display:none}"
-    ".chip{display:inline-block;background:var(--line);border-radius:6px;padding:4px 9px;font-size:14px;font-weight:500}"
-    ".good{background:#22c55e26;color:#86efac}"
-    ".open{background:#f59e0b26;color:#fcd34d}"
     ".top{display:flex;align-items:baseline;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-bottom:20px}"
-    "@media(max-width:760px){aside{position:static;width:auto;display:grid;grid-template-columns:1fr auto;padding:12px 16px;border:0;border-bottom:1px solid var(--line);align-items:center}aside .brand{padding:0}aside details{display:block;margin:0}aside summary{padding:10px 13px;font-size:14px}nav{grid-column:1/-1;margin:12px 0 0}aside details:not([open])+nav{display:none}main{margin:0;padding:19px 14px}h1{font-size:23px}}";
+    "@media(max-width:760px){aside{position:static;width:auto;display:grid;grid-template-columns:1fr auto;padding:12px;border:0;border-bottom:1px solid var(--line);align-items:center}aside header{margin-right:6px}aside .brand{padding:0}aside details{display:block;margin:0}aside summary{padding:10px 9px;font-size:14px}nav{grid-column:1/-1;margin:12px 0 0}aside details:not([open])+nav{display:none}main{margin:0;padding:19px 14px}h1{font-size:23px}}";
+
+constexpr char chipCss[] =
+    ".chip{display:inline-block;background:var(--line);border-radius:6px;padding:4px 9px;font-size:14px;font-weight:500}";
 
 constexpr char overviewCss[] =
+    ".good{background:#22c55e26;color:var(--ok)}"
+    ".open{background:#f59e0b26;color:var(--warn)}"
     ".columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}"
-    "section{padding:19px 21px;border-radius:12px;background:var(--panel);border:1px solid var(--line);margin-bottom:16px}"
+    "section{padding:19px 21px;border-radius:12px;background:var(--box);border:1px solid var(--line);margin-bottom:16px}"
     ".columns section{margin:0}"
     "section h2{margin:0;font-size:17px}"
     "dl{display:grid;grid-template-columns:auto minmax(0,1fr);margin:12px 0 0}"
@@ -182,20 +212,22 @@ constexpr char overviewCss[] =
     "@media(max-width:480px){section{padding:15px}dt,dd{font-size:14px}}";
 
 constexpr char managementCss[] =
+    ".danger{background:#f8717126;color:var(--bad);border-color:#f8717180}"
+    ".restart{background:#f59e0b26;color:var(--warn);border-color:#f59e0b80}"
     "#save-status{padding:14px;position:sticky;bottom:10px;border-color:var(--blue)}";
 
 constexpr char otaCss[] =
-    "input[type=file]{font-size:14px;padding:6px;margin-top:5px;color:var(--muted)}"
+    "input[type=file]{font-size:14px;padding:6px;margin-top:5px;color:var(--dim)}"
     "form[enctype] button{width:100%}"
     "::file-selector-button{border:0;padding:7px 10px;border-radius:5px;color:var(--ink);background:var(--line);margin-right:10px;cursor:pointer}"
     "fieldset{border:0;min-width:0;padding:0;margin:0}"
     ".cli-example{display:block;max-width:100%;overflow:auto;white-space:pre;padding:10px}"
     "details details{border:0;margin:6px 0}details details summary{padding:8px 0;font-size:14px;color:var(--blue)}"
-    "#firmware{padding:18px;background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:16px}"
+    "#firmware{padding:18px;background:var(--box);border:1px solid var(--line);border-radius:10px;margin-bottom:16px}"
     "#firmware h2{margin:0 auto 0 0}#gh-check{margin:0}"
     ".bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px}"
     "#gh-options>*{margin-top:10px}#gh-name{color:var(--ink);font:14px monospace}"
-    "#gh-install{color:#86efac;background:#22c55e26;border-color:#22c55e80}"
+    "#gh-install{color:var(--ok);background:#22c55e26;border-color:#22c55e80}"
     "#gh-message{margin:12px 0 0}#gh-name:empty{display:none}"
     "@media(max-width:510px){.bar button{width:100%}}";
 
@@ -245,8 +277,7 @@ void restartDialog(std::string& body, const Model& m) {
 
 // Only include the current view. The setup AP has no management routes.
 void pageStart(std::string& body, const std::string& title, Page page, const Model* model = nullptr) {
-    body += "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
-            "<meta name='viewport' content='width=device-width,initial-scale=1'>";
+    body += pageHead;
     if (page == Page::Stats) body += "<noscript><meta http-equiv='refresh' content='5'></noscript>";
     if (model && model->capabilities.writableManagement)
         body += "<noscript><style>[aria-controls=restart-confirm]{display:none!important}</style></noscript>";
@@ -254,22 +285,31 @@ void pageStart(std::string& body, const std::string& title, Page page, const Mod
     body += baseCss;
     if (page == Page::Setup) {
         body += formCss;
-        body += "body{max-width:520px;margin:20px auto;padding:0 16px}.brand{margin-bottom:16px}button{width:100%}";
+        body += fieldsCss;
+        body += "body{max-width:520px;margin:20px auto;padding:0 16px}header{margin-bottom:16px}form button{width:100%}";
     } else {
+        // Avoid embedding unused forms, status grids or diagnostic styles.
         body += layoutCss;
         body += menuCss;
+        if (page == Page::Dashboard || page == Page::Network || page == Page::Stats) body += gridCss;
+        if (page == Page::Dashboard || page == Page::Stats ||
+            (page == Page::Network && model && !model->capabilities.writableManagement)) body += valuesCss;
+        if (page != Page::Stats && page != Page::Ota) body += chipCss;
         if (page == Page::Dashboard) body += overviewCss;
         if (page == Page::Stats) body += ".grid{margin-bottom:16px}.v{font-size:16px;text-wrap:balance}"
                                          "@media(min-width:1100px){main>h2:first-of-type+.grid>.kv:first-child{grid-column:span 2}}";
-        if (page == Page::Settings || page == Page::Network || page == Page::Ota) {
+        if (page == Page::Settings || page == Page::Network) {
             body += formCss;
-            body += page == Page::Ota ? otaCss : managementCss;
+            body += fieldsCss;
+            body += managementCss;
+        } else if (page == Page::Ota) {
+            body += formCss;
+            body += otaCss;
         }
     }
     body += "</style></head><body>";
     if (page != Page::Setup) body += "<aside>";
-    // Text only: this header is embedded in every page, including setup.
-    body += "<strong class='brand'>openHop Modem</strong>";
+    body += brandHeader;
     if (page == Page::Setup) return;
     body += "<details><summary>Menu</summary></details><nav aria-label='Modem'>";
     navLink(body, page == Page::Dashboard, "/", "Dashboard", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z");
@@ -497,7 +537,8 @@ std::string renderSetupPage(const SetupModel& m) {
 
 std::string renderRootPage(const Model& m) {
     std::string body;
-    body.reserve(10752);
+    // Even one live endpoint brings the refresh script and mode fields.
+    body.reserve(m.radios.empty() && !m.capabilities.ethernet ? 10752 : 11776);
     pageStart(body, htmlEscape(m.board + " openHop Modem"), Page::Dashboard, &m);
     body += "<div class='top'><h1>Dashboard</h1><span class='m'>Uptime &nbsp;" + uptime(m.uptimeSec) + "</span></div>";
     body += "<section class='summary'><div><h2>" + htmlEscape(m.board) + "</h2><span class='m'>";
@@ -589,9 +630,11 @@ std::string renderOtaPage(const Model& m) {
 
 std::string renderSettingsPage(const Model& m) {
     std::string body;
-    // Selection controls include the reboot/reconnect client. Other boards
-    // no longer need to reserve room for these or for the upload form.
-    body.reserve(m.capabilities.radioSelection ? 14336 : 12288);
+    // Radio selection carries a reconnect client. RF controls and the
+    // WisMesh DFU instructions also exceed the basic settings allocation.
+    const auto& caps = m.capabilities;
+    const bool extended = caps.stationG3RfControls || caps.heltecV43Controls || caps.bleDfu;
+    body.reserve(caps.radioSelection ? 14848 : (extended ? 13312 : 12288));
     pageStart(body, htmlEscape(m.board + " Settings"), Page::Settings, &m);
     body += "<div class='top'><h1>Settings</h1><span class='m'>" + htmlEscape(m.board) + "</span></div>";
     if (m.capabilities.writableManagement && m.capabilities.radioSelection && !m.radios.empty()) {
@@ -670,7 +713,8 @@ std::string renderSettingsPage(const Model& m) {
 
 std::string renderNetworkPage(const Model& m) {
     std::string body;
-    body.reserve(14336);
+    // Leave room for long hostnames, full IPv4 fields and Wi-Fi controls.
+    body.reserve(m.capabilities.tcpPortConfiguration ? 15360 : (m.capabilities.wifi ? 14848 : 14336));
     pageStart(body, htmlEscape(m.board + " Network"), Page::Network, &m);
     body += "<div class='top'><h1>Network</h1><span class='m'>" + display(m.network.currentIp) + "</span></div>";
     if (!m.capabilities.writableManagement && m.capabilities.ethernet) {
@@ -758,9 +802,14 @@ static void appendSaveStatus(std::string& body) {
 
 std::string renderStatsPage(const Model& m) {
     std::string body;
-    // Each learned IPv4 route adds a labelled row (at most 8 + default).
-    // Budget those only when present so a full CRC ring cannot force a copy.
-    body.reserve(13312 + 128 * m.network.dhcpRoutes.size());
+    // Keep reserves proportional to populated rows rather than doubling
+    // the whole page buffer for a second radio or a busy diagnostic ring.
+    size_t budget = 13312 + 128 * m.network.dhcpRoutes.size();
+    if (m.radios.size() > 1) budget += 1280;
+#if OPENHOP_GFSK_RX
+    for (const auto& r : m.radios) budget += 192 * r.rxDiagnostics.crcHistory.count;
+#endif
+    body.reserve(budget);
     pageStart(body, htmlEscape(m.board + " openHop Modem Stats"), Page::Stats, &m);
     body += "<div class='top'><h1>Stats</h1><span class='m'>" + htmlEscape(m.board) + " &middot; Refreshes every 5 seconds</span></div>"
             "<div class='card'><div class='grid'>";

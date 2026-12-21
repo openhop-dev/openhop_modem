@@ -68,6 +68,16 @@ void testTextOnlyHeader() {
         assertNotContains(page, "<img");
         assertNotContains(page, "data:image/");
         assertContains(page, ">openHop Modem</strong>");
+        const auto lock = page.find("<meta name='darkreader-lock'>");
+        const auto init = page.find("localStorage.ohTheme");
+        assert(lock < init && init < page.find("<style>") && init < page.find("</head>"));
+        assert(lock == page.rfind("<meta name='darkreader-lock'>"));
+        assertContains(page, "color-scheme:dark");
+        assertContains(page, "color-scheme:light");
+        assertContains(page, "<button id='theme' type='button' hidden>");
+        assert(page.find("id='theme'") < page.find("<form"));
+        assert(page.find("id='theme'") == page.rfind("id='theme'"));
+        assertNotContains(page, "prefers-color-scheme");
     };
     check(renderSetupPage({}));
     for (auto render : {renderRootPage, renderSettingsPage, renderNetworkPage,
@@ -171,11 +181,16 @@ void testOfflineDashboard() {
     assertNotContains(ota, "action='/network'");
     assertNotContains(ota.substr(ota.find("<main>")), "action='/reboot'");
     assertNotContains(ota, "http-equiv='refresh'");
+    // Only the shared theme is inline; the updater itself stays external.
     assertNotContains(ota, "<script>");
+    assertContains(ota, "<script id='appearance'>");
+    assertContains(ota, "<script id='theme-switch'>");
+    assertNotContains(ota.substr(ota.find("<main>")), "localStorage");
     // Count the shared restart dialog in the allocation budget. No second page-sized buffer.
     assert(ota.size() <= 11264 && settings.size() < 11264);
     assert(ota.capacity() <= 11520 && settings.capacity() <= 12288);
-    assert(dashboard.capacity() <= 10752 && network.capacity() <= 14336);
+    assert(dashboard.capacity() <= 10752 && network.size() <= 14336);
+    assert(network.capacity() <= 14848);
     assert(stats.capacity() <= 13312);
     m.capabilities.updateAvailable = false;
     assert(renderOtaPage(m).empty());
@@ -270,6 +285,7 @@ void testEthernetRootHasOnlyEthernetControlsAndHonestOtaStatus() {
     const std::string html = renderSettingsPage(model);
     const auto root = renderRootPage(model);
     const auto network = renderNetworkPage(model);
+    assert(root.capacity() <= 11776);
     assert(root.size() <= 16384 && network.size() <= 16384);
     // The W5100S server rejects any single response over 16 KiB.
     assert(html.size() <= 16384);
@@ -380,16 +396,58 @@ void testOptionalBoardTemperatureRendering() {
 void testStationG3RfFrontEndPanel() {
     Model model = makeEspModel();
     model.capabilities.stationG3RfControls = true;
+    model.capabilities.stationAgcControls = true;
     model.config.stationG3PaHighPowerEnabled = true;
     model.config.stationG3LnaEnabled = false;
     const std::string html = renderSettingsPage(model);
     assertContains(html, "<summary>Station G3 RF Front-End</summary>");
+    assertContains(html, "<summary>Station AGC Recovery</summary>");
+    assert(html.capacity() <= 13312);
     assertContains(html, "action='/rf-pa'");
     assertContains(html, "id='g3_pa_high' name='g3_pa_high' value='1' checked");
     assertContains(html, "id='g3_lna_on' name='g3_lna_on' value='1'><label");
 
     model.capabilities.stationG3RfControls = false;
     assertNotContains(renderSettingsPage(model), "Station G3 RF Front-End");
+}
+
+void testSingleSlotBuffers() {
+    // A theme must not double a response allocation on a populated modem.
+    auto m = makeEspModel();
+    m.firmware = "v1.6.0-heltec_v43";
+    m.hostname = m.config.hostname = std::string(63, 'x');
+    m.network.currentIp = m.network.gateway = m.network.dns1 = m.network.dns2 = "198.100.200.221";
+    m.capabilities.wifiAntennaSelection = true;
+    assert(renderNetworkPage(m).capacity() <= 14848);
+    m.capabilities = {};
+    m.capabilities.bleDfu = m.capabilities.ethernet = m.capabilities.radio = true;
+    m.capabilities.battery = m.capabilities.gps = m.capabilities.writableManagement = true;
+    m.board = "RAK4631 WisMesh Ethernet";
+    m.firmware = "v1.6.0-rak4631_wismesh_eth";
+    m.network.interfaceName = "Ethernet";
+    m.network.hasWifiRssi = false;
+    m.network.mac = "02:00:00:00:00:01";
+    m.dfuBluetoothAddress = m.network.mac;
+    m.gps.enabled = m.gps.fixValid = true;
+    m.updateUnavailableReason = "Stock bootloader does not support Ethernet OTA. Use the USB recovery path.";
+    m.radios.resize(1);
+#if OPENHOP_GFSK_RX
+    auto& d = m.radios.front().rxDiagnostics;
+    d.mode = "GFSK";
+    d.activity = "Listening";
+    d.gfsk = d.duplex = true;
+    d.activeHz = 915000000;
+    d.gfskCrc = d.sessionRx = d.sessionTx = d.gfskDelivered = UINT32_MAX;
+    for (unsigned i = 0; i < d.crcHistory.capacity; ++i)
+        d.crcHistory.record({"crc", UINT32_MAX - i, 0, 0, 0, 66, true, false}, 3, UINT32_MAX - i, i);
+#if OPENHOP_GFSK_TX
+    d.tx.last.reason = "low_dio_done";
+    d.tx.last.sampled = d.tx.last.rearmAttempted = d.tx.last.rearmed = true;
+#endif
+#endif
+    assert(renderRootPage(m).capacity() <= 11776);
+    assert(renderSettingsPage(m).capacity() <= 13312);
+    assert(renderStatsPage(m).capacity() <= 16384);
 }
 
 }  // namespace
@@ -407,6 +465,7 @@ int main() {
     testStatsRenderIntegralValuesWithoutFormatFragments();
     testOptionalBoardTemperatureRendering();
     testStationG3RfFrontEndPanel();
+    testSingleSlotBuffers();
     std::cout << "webui shared renderer tests passed\n";
     return 0;
 }
