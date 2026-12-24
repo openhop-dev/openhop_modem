@@ -273,6 +273,8 @@ namespace EthernetManager {
 // compile unchanged.
 #if defined(BOARD_HELTEC_T114)
 #  include "tft_display.h"
+#elif defined(BOARD_GAT562_30S_T9)
+#  include "t9_display.h"
 #else
 #  include "display_stub.h"
 #endif
@@ -1172,6 +1174,7 @@ void setup() {
         otaStarted = true;
     }
 
+#ifndef BOARD_GAT562_30S_T9
     oled.showStatus(0, 0,
                     BOARD.has_wifi ? WifiManager::getSSID() : "---",
                     EthernetManager::hasIP() ? EthernetManager::getIPString()
@@ -1180,6 +1183,7 @@ void setup() {
     currentScreen = Screen::STATUS;
     oledWakeUntil = millis() + OLED_WAKE_DURATION_MS;
     lastAutoCycleMs = millis();   // first auto-cycle fires SCREEN_AUTO_CYCLE_MS after splash
+#endif
 
 #if defined(ARDUINO_ARCH_ESP32) || \
     (defined(OPENHOP_RAK4631_GPS_SERIAL_ENABLE) && OPENHOP_RAK4631_GPS_SERIAL_ENABLE)
@@ -1311,6 +1315,9 @@ void loop() {
     const RadioConfig currentConfig = radioAt(0) ? radioAt(0)->config() : RadioConfig{};
     StatusResp status = radioAt(0) ? radioAt(0)->status() : StatusResp{};
 
+#ifdef BOARD_GAT562_30S_T9
+    oled.service(millis(), currentConfig, status, lastUsbCmdMs);
+#else
     // PRG short-tap: cycle SLEEP → STATUS → RADIO → DIAGNOSTICS → STATUS → …
     // (Wi-Fi setup reset on 5 s hold-at-boot is handled in setup()/checkResetButton.)
     // Boards with pin_user_button < 0 (e.g. ESP32-P4-Nano where the BOOT
@@ -1425,4 +1432,5 @@ void loop() {
             }
         }
     }
+#endif
 }

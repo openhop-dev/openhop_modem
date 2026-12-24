@@ -30,6 +30,7 @@ Select the exact board with its `BOARD_*` definition in `firmware/platformio.ini
 | **MeshSmith EtherMesh-1W** | ESP32-P4 (RISC-V) | E22P/SX1262 class 1 W | **Ethernet** |
 | **MeshSmith EtherMesh-Duo** | ESP32-P4 (RISC-V) | Two RAK13302/SX1262 slots; RF1-only default, RF2 optional | **Ethernet**, one configurable TCP port per slot |
 | **Heltec T114** | nRF52840 | bare SX1262 + TFT 135×240 | **none** — USB-CDC + UART only |
+| **GAT562 30S T9** | nRF52840 | SX1262 + external PA (1 W class) | **none** — USB-CDC only |
 | **RAK4631 USB** | nRF52840 (RAK4631) | SX1262 in-module | **none** — USB-CDC only |
 | **RAK4631 WisMesh Ethernet** | nRF52840 (RAK4631) + RAK13800/W5100S | SX1262 in-module | **Ethernet** (W5100S) — TCP port 5055, USB-CDC fallback |
 | **RAK3401** | nRF52840 (RAK4631 core) + RAK13302 | SX1262 + SKY66122 ~1 W FEM | **none** — USB-CDC only |
@@ -63,6 +64,7 @@ Per-board highlights (full pin numbers in the headers, mDNS prefix is
 - **MeshSmith EtherMesh-Duo**: P4 Ethernet with RF1 on 5055 and optional RF2 on 5056; RF1-only is the default. See [multi-radio policy](multi-radio.md) and [P4 profiles](p4-silicon.md).
 - **WaveShare ESP32-P4-Nano** — RISC-V P4 + C6 + IP101GRI Ethernet PHY + off-board E22, runtime ETH-or-Wi-Fi (never both, see below).
 - **Heltec T114** — nRF52840 + bare SX1262 + ST7789 TFT 135×240, **no Wi-Fi/TCP/network OTA**; USB-CDC + UART transport only, updates through Adafruit nRF52 DFU over USB; the declared in-app `CMD_OTA_*` writer is not implemented.
+- **GAT562 30S T9** — `gat562_30s_t9`. [Radio, display and battery details](#gat562-30s-t9).
 - **RAK4631 USB** — RAK4631 nRF52840 core on a compatible WisBlock base, using the same proven internal SX1262 pins, DIO2 RF-switch policy, SPIM2 radio bus, and 22 dBm ceiling as the Ethernet build. The `rak4631_usb` environment omits the RAK13800 dependency and all W5100S/TCP/network initialization; native USB-CDC is the only modem transport.
 - **RAK4631 WisMesh Ethernet** — RAK4631 nRF52840 core module + RAK13800 W5100S Ethernet on the WisBlock IO slot. It has its own PlatformIO board JSON and product-specific variant under `firmware/variants/RAK4631_WisMesh_Ethernet/`, separate SPIM instances for Ethernet (SPIM3) and LoRa (SPIM2), no display, and no Wi-Fi. TCP port 5055 is the primary transport; USB-CDC is the fallback. Port 80 serves the authenticated WebUI/config API. WebUI firmware upload over Ethernet is disabled because safe staged activation and recovery would require a custom openHop Modem bootloader, which is not currently planned. Deployed gateways remain OTA-updatable through the working Bluetooth DFU flow using the generated nRF52 `firmware.zip`; generated `firmware.ota` files are non-installable staging artifacts. The WebUI/API persist hostname, DHCP/static network values, TCP port/token, HTTP password, and compile-gated GPS state without echoing secret values. The default HTTP login is `admin` / `openhop`; change both the HTTP password and blank/open TCP token before trusting a shared LAN. The product USB descriptor is `WisMesh-openHop-Ethernet`; reselect any stale by-id serial path after flashing. Hardware validation covers W5100S TCP, the authenticated WebUI/config API, hostname and static-network persistence, automatic reboot and HTTP recovery after saves, and complete browser-initiated BLE DFU uploads.
 - **RAK3401** — RAKwireless nRF52840 WisBlock core + RAK13302 LoRa module (SX1262 driving a Skyworks SKY66122-11 front end, ~1 W). Ported from the MeshCore `rak3401` variant: unlike the RAK4631 targets the SX1262 sits on the WisBlock SPI slot (P0.03 SCK / P0.29 MISO / P0.30 MOSI / P0.26 NSS), not on the core module's internal bus. WB_IO2 (P0.34) gates the 3V3_S rail and the RAK13302's 5 V PA boost, WB_IO3 (P0.21) drives the SKY66122 CSD+CPS pair — both held HIGH for the life of the device — and SX1262 DIO2 drives CTX so TX/RX switching is hardware-timed. SX1262 drive is capped at 22 dBm into the PA, with the 0x08B5 sensitivity patch and boosted RX gain enabled. LiPo voltage is read from P0.05 through a 1.73:1 divider. **No Wi-Fi/TCP/network OTA**, no display; native USB-CDC transport only, with firmware updates through the Adafruit nRF52 USB bootloader using DFU or UF2 assets.
@@ -91,6 +93,29 @@ No sensor configuration is required; an absent sensor leaves the modem
 operational and reports unavailable readings. Run the Station G2/G3 host
 regressions with `python3 firmware/tools/test_environment_sensor.py` (requires
 PlatformIO, gcc, and g++; the runner fetches the pinned Bosch library if needed).
+
+### GAT562 30S T9
+
+Use the [T9 USB installation procedure](../INSTALL.md#gat562-30s-t9), not a
+RAK4631 image. The T9 uses native USB CDC only. There is no IP service, BLE
+transport, GPS forwarding or numeric keypad input.
+
+- **Radio:** nRF52840 GPIO numbers (P1.x = 32 + x): power 37 high, reset 38,
+  NSS 42, SCK 43, MOSI 44, MISO 45, BUSY 46 and DIO1 47. DIO2 switches RF;
+  DIO3 supplies the 1.8 V TCXO. The 140 mA setting applies to the SX1262, not
+  the entire board. The 22 dBm ceiling is radio drive **before** the PA,
+  not measured connector output. Check local limits and antenna gain.
+- **Battery:** the [T9 V1.3 schematic](https://github.com/gat-iot/GAT562-T9)
+  routes VBAT_S through R6 (1 MΩ) and R7 (1.5 MΩ) to P0.05/AIN3. We use
+  a 3 V reference, 12-bit ADC and nominal 5/3 scale. Every five seconds the
+  modem samples eight times and requires at least five plausible readings.
+  The display shows volts; USB status reports millivolts or 65535 when
+  unavailable. Charging affects rail voltage. This is not a fuel gauge.
+- **Display:** SSD1306 at `0x3c` on SDA 13 / SCL 14. Tap joystick center
+  (active-low GPIO 26) for status → radio → screen-off confirmation.
+  Hold for one second on confirmation to blank the panel. Tap to cancel or
+  let the prompt expire after ten seconds. Press center to wake; the radio
+  and USB remain active throughout. The generic PRG timeout below does not apply.
 
 ### RAK4631 battery and optional GPS
 

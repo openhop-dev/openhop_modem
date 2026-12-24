@@ -97,6 +97,12 @@ jobs:
           echo "envs_json=$envs_json" >> "$GITHUB_OUTPUT"
           echo "Selected envs: $envs_json"
 
+      - name: Verify GAT562 T9 board, display and battery contracts
+        if: contains(fromJson(steps.plan.outputs.envs_json), 'gat562_30s_t9')
+        run: |
+          python3 firmware/tools/test_gat562_t9.py
+          python3 firmware/tools/test_battery_gpio_safety.py
+
       - name: Check firmware PR token
         if: github.ref_name == 'main' && (github.event_name == 'push' || inputs.commit_artifacts == true) && steps.plan.outputs.has_envs == 'true'
         shell: bash

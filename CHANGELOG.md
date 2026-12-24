@@ -13,6 +13,10 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
 
 ### Added
 
+- **GAT562 30S T9** (`gat562_30s_t9`): USB-CDC modem support with an OLED
+  status and radio display, joystick-controlled screen sleep and wake, and
+  battery voltage on the display and over USB.
+
 #### GDFU: update another device over the air
 
 - A compatible host can now use the modem to discover and update a nearby

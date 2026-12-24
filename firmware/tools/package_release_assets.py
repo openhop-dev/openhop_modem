@@ -89,6 +89,13 @@ def checksummed_files(asset_dir: Path) -> list[Path]:
         files.append(source)
     if not files:
         raise SystemExit(f"No assets listed in {sums_path}")
+    if asset_dir.name == "gat562_30s_t9":
+        if sorted(p.name for p in files) != ["firmware.hex", "firmware.uf2", "firmware.zip"]:
+            raise SystemExit(f"Invalid or incomplete T9 bundle: {asset_dir}")
+        with zipfile.ZipFile(asset_dir / "firmware.zip") as dfu:
+            app = dfu.read("firmware.bin")
+            if b"gat562_30s_t9\0" not in app or b"GAT562-T9-openHop\0" not in app:
+                raise SystemExit("Expected production GAT562 30S T9 application in firmware.zip")
     if asset_dir.name in P4_PROFILES:
         required = {*PART_OFFSETS, "firmware.factory.bin", "firmware.json"}
         missing = required - {path.name for path in files}
