@@ -159,6 +159,11 @@ ENV_METADATA: dict[str, dict[str, str | bool]] = {
         "chip_family": "NRF52",
         "web_manifest": False,
     },
+    "gat562_30s_t9": {
+        "name": "GAT562 30S T9 USB-only openHop Modem",
+        "chip_family": "NRF52",
+        "web_manifest": False,
+    },
     "rak4631_usb": {
         "name": "RAK4631 USB-only openHop Modem",
         "chip_family": "NRF52",
@@ -193,6 +198,15 @@ BOARD_HEADER_TO_ENV = {
     "firmware/include/boards/heltec_t114.h": "heltec_t114",
     "firmware/include/boards/xiao_nrf52_wio.h": "xiao_nrf52_wio",
     "firmware/include/boards/rak4631_wismesh_eth.h": "rak4631_wismesh_eth",
+    "firmware/include/boards/gat562_30s_t9.h": "gat562_30s_t9",
+    "firmware/boards/gat562_30s_t9.json": "gat562_30s_t9",
+    "firmware/variants/GAT562_30S_T9/variant.cpp": "gat562_30s_t9",
+    "firmware/variants/GAT562_30S_T9/variant.h": "gat562_30s_t9",
+    "firmware/include/t9_pages.h": "gat562_30s_t9",
+    "firmware/include/t9_display.h": "gat562_30s_t9",
+    "firmware/tests/t9_pages_test.cpp": "gat562_30s_t9",
+    "firmware/tests/gat562_t9_board_test.cpp": "gat562_30s_t9",
+    "firmware/tools/test_gat562_t9.py": "gat562_30s_t9",
     "firmware/include/boards/rak4631_usb.h": "rak4631_usb",
     "firmware/include/boards/rak3401.h": "rak3401",
 }

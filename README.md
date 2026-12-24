@@ -71,6 +71,7 @@ to copy a driver from this repository or use a modem-specific Repeater image.
 | Station G2 and Station G3 | Wi-Fi | High-power PA/LNA and board-specific controls. |
 | MeshSmith EtherMesh-1W | Ethernet | Select MeshSmith EtherMesh-1W in the browser flasher. |
 | Waveshare ESP32-P4-Nano | Ethernet or Wi-Fi | Runtime fallback, not simultaneous ETH/Wi-Fi with the radio. |
+| [GAT562 30S T9](INSTALL.md#gat562-30s-t9) | USB-CDC only | 1 W-class SX1262, OLED, joystick and battery voltage. |
 | Heltec T114, RAK4631 USB, RAK3401 and XIAO nRF52840 Wio-SX1262 | No IP transport | USB; UART only where the board declares it. |
 | RAK4631 WisMesh Ethernet | Ethernet | W5100S, no mDNS; USB fallback and Bluetooth DFU update path. |
 
