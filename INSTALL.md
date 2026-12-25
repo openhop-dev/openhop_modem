@@ -14,6 +14,7 @@ your board:
 | Heltec WiFi LoRa 32 V4.2 | `heltec_v42` | `heltec-v42-<mac3>.local` | Wi-Fi |
 | Heltec WiFi LoRa 32 V4.3 | `heltec_v43` | `heltec-v43-<mac3>.local` | Wi-Fi |
 | Heltec Wireless Tracker V2 | `heltec_tracker_v2` | `tracker-v2-<mac3>.local` | Wi-Fi |
+| Heltec Vision Master T190 (SX1262 fitted) | `heltec_t190` | `heltec-t190-<mac3>.local` | Wi-Fi + 170×320 TFT |
 | Ikoka Stick (XIAO ESP32-S3 + E22P868M30S) | `ikoka_stick` | `ikoka-<mac3>.local` | Wi-Fi |
 | Seeed XIAO Wio-SX1262 | `xiao_wio_sx1262` | `xiao-wio-<mac3>.local` | Wi-Fi |
 | MeshSmith Photon-1W ESP32-C6 | `photon_1w_xiao_esp32c6` | `photon-c6-<mac3>.local` | Wi-Fi |
@@ -99,7 +100,7 @@ toolchain. In particular, ESP32-P4 bootloaders start at `0x2000`, so do not use
 a generic hand-written multi-image command for a fresh P4 install.
 
 `<env>` is one of: `heltec_v3`, `heltec_v4`, `heltec_v42`, `heltec_v43`,
-`heltec_tracker_v2`, `ikoka_stick`, `xiao_wio_sx1262`, `photon_1w_xiao_esp32c6`,
+`heltec_tracker_v2`, `heltec_t190`, `ikoka_stick`, `xiao_wio_sx1262`, `photon_1w_xiao_esp32c6`,
 `lilygo_t3s3`, `lilygo_tbeam_s3_supreme`, `lilygo_tbeam_1w`, `rak3112_wismesh`, `esp32_p4_nano`,
 `ethermesh_1w`, `ethermesh_duo`, `station_g2`, or `station_g3`.
 

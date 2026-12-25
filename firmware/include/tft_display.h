@@ -54,6 +54,9 @@ public:
     void showError(const char* msg);
     void turnOn();
     void turnOff();
+    void notifyActivity();
+    void service();
+    void setWeather(const char* summary);
 
 private:
     bool _ready = false;
@@ -67,4 +70,8 @@ private:
     int16_t  _last_rssi      = INT16_MIN;
     int16_t  _last_snr_x10   = 0;
     bool     _standby   = false;
+    uint32_t _lastActivityMs = 0;
+#if defined(BOARD_HELTEC_T190)
+    char _weather[48] = "weather: waiting for Wi-Fi";
+#endif
 };

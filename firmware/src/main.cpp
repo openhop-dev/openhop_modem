@@ -33,6 +33,9 @@
 #include "pa_ramp.h"
 #include "tbeam_1w_fan.h"
 #include "gps_manager.h"
+#if defined(BOARD_HELTEC_T190)
+#  include "t190_environment.h"
+#endif
 #if defined(BOARD_HELTEC_T114)
 #  include "node_state.h"
 #endif
@@ -47,7 +50,7 @@
 #  include <esp_task_wdt.h>
 #  include <esp_system.h>
 #  include <esp_mac.h>
-#  if defined(BOARD_HELTEC_TRACKER_V2)
+#  if defined(BOARD_HELTEC_TRACKER_V2) || defined(BOARD_HELTEC_T190)
 #    include "tft_display.h"
 #  else
 #    include "oled_display.h"
@@ -502,6 +505,14 @@ static void publishRadioFrame(uint8_t radio, uint8_t cmd, const uint8_t* payload
     uint8_t frame[MAX_FRAME_SIZE];
     const uint16_t count = encodeFrame(cmd, payload, len, frame);
     if (!count) return;
+#if defined(BOARD_HELTEC_T190)
+    oled.notifyActivity();
+    oledWakeUntil = millis() + OLED_WAKE_DURATION_MS;
+    if (currentScreen == Screen::SLEEP) {
+        currentScreen = Screen::DIAGNOSTICS;
+        lastOledUpdate = 0;
+    }
+#endif
     // USB/UART have no radio selector on the wire and are permanently primary.
     if (radio == 0) {
         Serial.write(frame,count);
@@ -1053,6 +1064,9 @@ void setup() {
     // Boot splash covers board/radio/network initialization without delaying
     // entry into cooperative IRQ and host service after setup completes.
     oled.begin();
+#if defined(BOARD_HELTEC_T190)
+    T190Environment::begin();
+#endif
     EnvironmentSensor::begin();
     StationG3Power::begin();
 #if defined(BOARD_HELTEC_T114)
@@ -1260,6 +1274,13 @@ void loop() {
 
     serviceRadioWork();
     updatePrimaryDisplay();
+#if defined(BOARD_HELTEC_T190)
+    oled.service();
+    T190Environment::loop();
+    char weatherSummary[48];
+    T190Environment::getSummary(weatherSummary, sizeof(weatherSummary));
+    oled.setWeather(weatherSummary);
+#endif
     EthernetManager::loop();
     // Low-priority I2C telemetry runs only after radio IRQs and all host
     // transports have been drained for this iteration.
@@ -1297,27 +1318,35 @@ void loop() {
     // Boards with pin_user_button < 0 (e.g. ESP32-P4-Nano where the BOOT
     // button shares a pin with RMII Ethernet TXD1) skip polling entirely.
     bool btn = false;
+    bool previousBtn = false;
     if (BOARD.pin_user_button >= 0) {
         btn = (digitalRead(BOARD.pin_user_button) == (BOARD.user_button_active_low ? LOW : HIGH));
     }
+    if (BOARD.pin_user_button2 >= 0) {
+        previousBtn = (digitalRead(BOARD.pin_user_button2) ==
+                       (BOARD.user_button2_active_low ? LOW : HIGH));
+    }
 
-    if (btn && millis() > prgIgnoreUntil) {
+    if ((btn || previousBtn) && millis() > prgIgnoreUntil) {
         prgIgnoreUntil = millis() + PRG_DEBOUNCE_MS;
         oledWakeUntil  = millis() + OLED_WAKE_DURATION_MS;
-        switch (currentScreen) {
-            case Screen::SLEEP:
-                oled.turnOn();
-                currentScreen = Screen::STATUS;
-                break;
-            case Screen::STATUS:
-                currentScreen = Screen::RADIO;
-                break;
-            case Screen::RADIO:
-                currentScreen = Screen::DIAGNOSTICS;
-                break;
-            case Screen::DIAGNOSTICS:
-                currentScreen = Screen::STATUS;
-                break;
+        if (currentScreen == Screen::SLEEP) {
+            oled.turnOn();
+            currentScreen = Screen::STATUS;
+        } else if (previousBtn) {
+            switch (currentScreen) {
+                case Screen::STATUS: currentScreen = Screen::DIAGNOSTICS; break;
+                case Screen::RADIO: currentScreen = Screen::STATUS; break;
+                case Screen::DIAGNOSTICS: currentScreen = Screen::RADIO; break;
+                default: currentScreen = Screen::STATUS; break;
+            }
+        } else {
+            switch (currentScreen) {
+                case Screen::STATUS: currentScreen = Screen::RADIO; break;
+                case Screen::RADIO: currentScreen = Screen::DIAGNOSTICS; break;
+                case Screen::DIAGNOSTICS: currentScreen = Screen::STATUS; break;
+                default: currentScreen = Screen::STATUS; break;
+            }
         }
         lastOledUpdate = 0;  // force immediate refresh on next render pass
     }
@@ -1325,7 +1354,7 @@ void loop() {
     // Auto-cycle for boards without a working user button. Keeps the
     // panel awake (continually pushes oledWakeUntil forward) and steps
     // through STATUS → RADIO → DIAGNOSTICS every SCREEN_AUTO_CYCLE_MS.
-    if (BOARD.pin_user_button < 0) {
+    if (BOARD.pin_user_button < 0 && BOARD.pin_user_button2 < 0) {
         oledWakeUntil = millis() + OLED_WAKE_DURATION_MS;
         if (currentScreen != Screen::SLEEP &&
             millis() - lastAutoCycleMs >= SCREEN_AUTO_CYCLE_MS) {

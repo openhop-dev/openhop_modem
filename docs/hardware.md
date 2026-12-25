@@ -17,6 +17,7 @@ Select the exact board with its `BOARD_*` definition in `firmware/platformio.ini
 | **Heltec WiFi LoRa 32 V4.2** | ESP32-S3 | SX1262 + GC1109 FEM | Wi-Fi |
 | **Heltec WiFi LoRa 32 V4.3** | ESP32-S3 | SX1262 + KCT8103L FEM | Wi-Fi |
 | **Heltec Wireless Tracker V2** | ESP32-S3 | SX1262 + KCT8103L PA/FEM + TFT 160×80 | Wi-Fi |
+| **Heltec Vision Master T190** | ESP32-S3R8 | SX1262 + ST7789 TFT 170×320 | Wi-Fi |
 | **Ikoka Stick** ([ndoo/ikoka-stick-meshtastic-device](https://github.com/ndoo/ikoka-stick-meshtastic-device)) | XIAO ESP32-S3 | Ebyte E22P868M30S, +30 dBm | Wi-Fi |
 | **Seeed XIAO Wio-SX1262** | XIAO ESP32-S3 | bare SX1262 | Wi-Fi |
 | **MeshSmith Photon-1W ESP32-C6** | XIAO ESP32-C6 | SX1262/E22P class 1 W | Wi-Fi |
@@ -49,6 +50,7 @@ Per-board highlights (full pin numbers in the headers, mDNS prefix is
 - **Heltec V4.2** — dedicated GC1109 PA/FEM build with VFEM/CSD enabled and GC1109 CPS driven high for full PA mode.
 - **Heltec V4.3** — dedicated KCT8103L PA/FEM build with SX1262 boosted RX gain enabled and FEM RX LNA bypassed by default for lower noise floor; the device web UI can toggle the external FEM RX LNA and set `agc.reset.interval` for periodic RX AGC resets during long idle periods.
 - **Heltec Wireless Tracker V2** — ESP32-S3 + SX1262 + KCT8103L PA/FEM, ST7735 TFT 160×80, native USB-CDC, max 22 dBm SX1262 command power.
+- **Heltec Vision Master T190** — ESP32-S3R8 + HT-RA62/SX1262, ST7789 170×320 TFT, USB/Wi-Fi modem, two-button page navigation, live RX/TX counters and graph, RSSI/SNR/radio/battery diagnostics, NTP clock, IP-geolocated Open-Meteo weather, and idle backlight dimming. The display and radio use distinct SPI pin sets. The target caps SX1262 command power at Heltec's 21 dBm board rating and enables boosted RX gain.
 - **Ikoka Stick** — XIAO ESP32-S3 + E22P868M30S, EN-held + DIO2-as-RF-switch, external 1 W-class PA, external OLED. Chip drive and antenna-side output are different quantities; follow the fitted module and board policy.
 - **XIAO Wio-SX1262** — Seeed XIAO ESP32-S3 + bare SX1262, no OLED.
 - **MeshSmith Photon-1W ESP32-C6** — Seeed XIAO ESP32-C6 + Photon 1 W SX1262/E22P class front end, Photon XIAO pinout (D1 DIO1, D2 reset, D3 busy, D4 NSS, D5 RXEN, D8/D9/D10 SPI), Wi-Fi/TCP + AP provisioning + web UI/stats/OTA.
