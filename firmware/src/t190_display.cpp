@@ -23,6 +23,19 @@ uint32_t brightnessTick = 0;
 uint32_t graphLastRx = 0, graphLastTx = 0;
 uint8_t graphRx[48] = {}, graphTx[48] = {}, graphHead = 0;
 bool graphInitialized = false;
+enum class Page : uint8_t { NONE, STATUS, RADIO, DIAGNOSTICS, ERROR };
+Page currentPage = Page::NONE;
+void clearPage(const char* title, const char* version);
+
+bool beginPage(Page page, const char* title, const char* version) {
+    if (currentPage == page) return false;
+    currentPage = page;
+    clearPage(title, version);
+    return true;
+}
+void clearField(int16_t x, int16_t y, int16_t w, int16_t h) {
+    panel.fillRect(x, y, w, h, CARD);
+}
 
 void setLight(uint8_t level) {
     backlight = level;
@@ -105,20 +118,30 @@ void OledDisplay::showStatus(uint32_t rx, uint32_t tx, const char* ssid,
                              const char* ip, const char* state, const char* ver,
                              uint16_t battery, float temperature) {
     if (!_ready) return;
-    char b[72]; clearPage(_displayName[0] ? _displayName : "MODEM STATUS", ver);
-    box(8, 31, 304, 48); box(8, 86, 148, 72); box(164, 86, 148, 72);
+    char b[72];
+    const bool pageChanged = beginPage(Page::STATUS,
+        _displayName[0] ? _displayName : "MODEM STATUS", ver);
+    if (pageChanged) {
+        box(8, 31, 304, 48); box(8, 86, 148, 72); box(164, 86, 148, 72);
+        text(17,95,"RECEIVED",MUTED); text(173,95,"TRANSMITTED",MUTED);
+    }
+    clearField(14,36,292,24); clearField(14,61,292,16);
     snprintf(b,sizeof(b),"%s  %s",state?state:"---",_standby?"STANDBY":"ONLINE"); text(17,40,b,_standby?AMBER:GREEN,2);
     snprintf(b,sizeof(b),"%.12s  %.28s",ssid?ssid:"---",ip?ip:"---"); text(17,65,b,MUTED);
-    text(17,95,"RECEIVED",MUTED); snprintf(b,sizeof(b),"%lu",(unsigned long)rx); text(17,111,b,CYAN,3);
-    text(173,95,"TRANSMITTED",MUTED); snprintf(b,sizeof(b),"%lu",(unsigned long)tx); text(173,111,b,GREEN,3);
+    clearField(14,108,136,42); clearField(170,108,136,42);
+    snprintf(b,sizeof(b),"%lu",(unsigned long)rx); text(17,111,b,CYAN,3);
+    snprintf(b,sizeof(b),"%lu",(unsigned long)tx); text(173,111,b,GREEN,3);
     char clock[20]; displayClock(clock,sizeof(clock));
+    clearField(8,157,304,13);
     snprintf(b,sizeof(b),"%s  %s",clock,_weather); text(10,161,b,WHITE);
     (void)battery; (void)temperature;
 }
 void OledDisplay::showRadioConfig(uint32_t f,uint32_t bw,uint8_t sf,uint8_t cr,
                                   int8_t p,uint16_t sync,uint8_t pre,const char* ver) {
     if (!_ready) return;
-    char b[64]; clearPage("RADIO CONFIGURATION",ver); box(8,31,304,126);
+    char b[64];
+    if (!beginPage(Page::RADIO,"RADIO CONFIGURATION",ver)) return;
+    box(8,31,304,126);
     snprintf(b,sizeof(b),"%.3f MHz",f/1e6); text(20,43,b,CYAN,3);
     snprintf(b,sizeof(b),"Bandwidth  %lu kHz",(unsigned long)(bw/1000)); text(20,83,b);
     snprintf(b,sizeof(b),"Spreading factor  SF%u",(unsigned)sf); text(20,101,b);
@@ -133,7 +156,10 @@ void OledDisplay::showDiagnostics(uint32_t uptime,const char* ip,uint32_t usbIdl
     uint32_t drx=rx-graphLastRx, dtx=tx-graphLastTx; graphLastRx=rx; graphLastTx=tx;
     graphRx[graphHead]=(uint8_t)(drx>15?15:drx); graphTx[graphHead]=(uint8_t)(dtx>15?15:dtx);
     graphHead=(uint8_t)((graphHead+1)%48);
-    char b[72]; clearPage("LIVE MODEM STATISTICS",ver); box(8,30,184,111); box(200,30,112,111);
+    char b[72];
+    const bool pageChanged = beginPage(Page::DIAGNOSTICS,"LIVE MODEM STATISTICS",ver);
+    if (pageChanged) { box(8,30,184,111); box(200,30,112,111); }
+    clearField(12,37,177,95); clearField(204,38,104,89);
     snprintf(b,sizeof(b),"RX %lu   TX %lu",(unsigned long)rx,(unsigned long)tx); text(16,39,b,WHITE);
     snprintf(b,sizeof(b),"CRC errors %lu",(unsigned long)crc); text(16,57,b,crc?AMBER:GREEN);
     if (_last_rssi == INT16_MIN) snprintf(b,sizeof(b),"RSSI -- dBm"); else snprintf(b,sizeof(b),"RSSI %d dBm",(int)_last_rssi); text(16,75,b,CYAN);
@@ -144,22 +170,27 @@ void OledDisplay::showDiagnostics(uint32_t uptime,const char* ip,uint32_t usbIdl
     if (isnan(temperature)) snprintf(b,sizeof(b),"Temp --"); else snprintf(b,sizeof(b),"Temp %.1f C",temperature); text(208,75,b);
     snprintf(b,sizeof(b),"USB idle %lus",(unsigned long)usbIdle); text(208,93,b);
     snprintf(b,sizeof(b),"Host %s",ip&&*ip?ip:"USB"); text(208,111,b,MUTED);
-    box(8,147,304,17);
+    if (pageChanged) box(8,147,304,17);
+    clearField(10,149,300,14);
     for(uint8_t i=0;i<48;i++) { uint8_t j=(uint8_t)((graphHead+i)%48); int16_t x=13+i*6;
         int16_t rh=(int16_t)graphRx[j]*10/15, th=(int16_t)graphTx[j]*10/15;
         if(rh) panel.drawFastVLine(x,158-rh,rh,CYAN); if(th) panel.drawFastVLine(x+2,158-th,th,GREEN);
     }
     char clock[20]; displayClock(clock,sizeof(clock));
     text(12,165,"RX",CYAN); text(31,165,"TX",GREEN);
+    clearField(52,164,258,12);
     snprintf(b,sizeof(b),"%s  %s",clock,_weather); text(54,165,b,WHITE);
 }
 void OledDisplay::showError(const char* msg) {
-    if (!_ready) return; clearPage("MODEM ERROR",nullptr); box(8,34,304,100); text(18,58,msg?msg:"unknown",RED,2);
+    if (!_ready) return;
+    if (beginPage(Page::ERROR,"MODEM ERROR",nullptr)) box(8,34,304,100);
+    clearField(14,45,292,76); text(18,58,msg?msg:"unknown",RED,2);
 }
 void OledDisplay::turnOff() {
     if (!_ready) return;
     _lastActivityMs = millis() - DIM_AFTER_MS - 1;
     setLight(DIM);
+    currentPage = Page::NONE;
 }
 void OledDisplay::turnOn() { if (_ready) { _lastActivityMs=millis(); setLight(BRIGHT); } }
 #endif
