@@ -238,6 +238,10 @@ void OledDisplay::turnOn() {
     begin();
 }
 
+void OledDisplay::notifyActivity() {}
+void OledDisplay::service() {}
+void OledDisplay::setWeather(const char*) {}
+
 #elif defined(BOARD_HELTEC_T114)
 
 #include "tft_display.h"
@@ -613,5 +617,9 @@ void OledDisplay::turnOn() {
     tft.enableSleep(false);
     digitalWrite(PIN_TFT_BL_GPIO, LOW);
 }
+
+void OledDisplay::notifyActivity() {}
+void OledDisplay::service() {}
+void OledDisplay::setWeather(const char*) {}
 
 #endif  // BOARD_HELTEC_T114

@@ -313,6 +313,8 @@ struct BoardConfig {
     // their existing UI/persistence contract. Keep policy extensions trailing.
     bool supports_radio_selection = false;
     uint8_t radio_default_enabled_mask = 0xff;
+    int8_t pin_user_button2 = -1;
+    bool user_button2_active_low = true;
 };
 
 struct RadioDescriptor {
@@ -349,6 +351,8 @@ extern const BoardConfig BOARD;
 #  include "boards/heltec_t114.h"
 #elif defined(BOARD_HELTEC_TRACKER_V2)
 #  include "boards/heltec_tracker_v2.h"
+#elif defined(BOARD_HELTEC_T190)
+#  include "boards/heltec_t190.h"
 #elif defined(BOARD_XIAO_WIO_SX1262)
 #  include "boards/xiao_wio_sx1262.h"
 #elif defined(BOARD_PHOTON_1W_XIAO_ESP32C6)
@@ -370,5 +374,5 @@ extern const BoardConfig BOARD;
 #elif defined(BOARD_STATION_G3)
 #  include "boards/station_g3.h"
 #else
-#  error "No board selected — add one of -DBOARD_HELTEC_V3 / -DBOARD_HELTEC_V4 / -DBOARD_HELTEC_V42 / -DBOARD_HELTEC_V43 / -DBOARD_IKOKA_STICK / -DBOARD_LILYGO_T3S3 / -DBOARD_RAK3112_WISMESH / -DBOARD_ESP32_P4_NANO / -DBOARD_ETHERMESH_1W / -DBOARD_HELTEC_T114 / -DBOARD_HELTEC_TRACKER_V2 / -DBOARD_XIAO_WIO_SX1262 / -DBOARD_PHOTON_1W_XIAO_ESP32C6 / -DBOARD_XIAO_NRF52_WIO / -DBOARD_RAK4631_WISMESH_ETH / -DBOARD_RAK4631_USB / -DBOARD_RAK3401 / -DBOARD_STATION_G2 / -DBOARD_LILYGO_TBEAM_S3_SUPREME / -DBOARD_LILYGO_TBEAM_1W / -DBOARD_STATION_G3 to platformio.ini build_flags"
+#  error "No board selected — add the required BOARD_* flag in platformio.ini build_flags"
 #endif
