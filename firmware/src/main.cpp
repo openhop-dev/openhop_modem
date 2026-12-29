@@ -273,6 +273,9 @@ namespace EthernetManager {
 // compile unchanged.
 #if defined(BOARD_HELTEC_T114)
 #  include "tft_display.h"
+#elif defined(BOARD_WIO_TRACKER_L1_PRO) || defined(BOARD_WIO_TRACKER_L1_PRO_1W)
+#  define WIO_L1_OLED
+#  include "t9_display.h"
 #elif defined(BOARD_GAT562_30S_T9)
 #  include "t9_display.h"
 #else
@@ -1174,7 +1177,7 @@ void setup() {
         otaStarted = true;
     }
 
-#ifndef BOARD_GAT562_30S_T9
+#if !defined(BOARD_GAT562_30S_T9) && !defined(WIO_L1_OLED)
     oled.showStatus(0, 0,
                     BOARD.has_wifi ? WifiManager::getSSID() : "---",
                     EthernetManager::hasIP() ? EthernetManager::getIPString()
@@ -1315,7 +1318,7 @@ void loop() {
     const RadioConfig currentConfig = radioAt(0) ? radioAt(0)->config() : RadioConfig{};
     StatusResp status = radioAt(0) ? radioAt(0)->status() : StatusResp{};
 
-#ifdef BOARD_GAT562_30S_T9
+#if defined(BOARD_GAT562_30S_T9) || defined(WIO_L1_OLED)
     oled.service(millis(), currentConfig, status, lastUsbCmdMs);
 #else
     // PRG short-tap: cycle SLEEP → STATUS → RADIO → DIAGNOSTICS → STATUS → …

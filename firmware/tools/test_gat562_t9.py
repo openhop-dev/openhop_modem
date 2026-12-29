@@ -49,7 +49,10 @@ def main():
                  "tests/gat562_t9_board_test.cpp", "tools/test_gat562_t9.py"):
         assert (FW / path).is_file()
         with patch.object(builder, "git_changed_files", return_value=["firmware/" + path]):
-            assert builder.select_envs("auto", targets, None, None) == [ENV], path
+            expected = {ENV}
+            if path in ("include/t9_pages.h", "include/t9_display.h"):
+                expected.update(("wio_tracker_l1_pro", "wio_tracker_l1_pro_1w"))
+            assert set(builder.select_envs("auto", targets, None, None)) == expected, path
     print("PASS T9 board, automatic selection and release discovery")
 
 

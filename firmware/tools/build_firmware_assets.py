@@ -149,6 +149,16 @@ ENV_METADATA: dict[str, dict[str, str | bool]] = {
         "chip_family": "NRF52",
         "web_manifest": False,
     },
+    "wio_tracker_l1_pro": {
+        "name": "Seeed Wio Tracker L1 Pro USB-only openHop Modem",
+        "chip_family": "NRF52",
+        "web_manifest": False,
+    },
+    "wio_tracker_l1_pro_1w": {
+        "name": "Seeed Wio Tracker L1 Pro 1W USB-only openHop Modem",
+        "chip_family": "NRF52",
+        "web_manifest": False,
+    },
     "xiao_nrf52_wio": {
         "name": "Seeed XIAO nRF52840 Wio-SX1262 openHop Modem",
         "chip_family": "NRF52",
@@ -177,13 +187,21 @@ ENV_METADATA: dict[str, dict[str, str | bool]] = {
 }
 
 # Map paired P4 boards to both SDKs, and single-range boards to one target.
+WIO_L1_ENVS = ("wio_tracker_l1_pro", "wio_tracker_l1_pro_1w")
 BOARD_HEADER_TO_ENV = {
+    "firmware/variants/Wio_Tracker_L1/variant.h": WIO_L1_ENVS,
+    "firmware/variants/Wio_Tracker_L1/variant.cpp": WIO_L1_ENVS,
+    "firmware/tools/test_wio_l1_display.py": WIO_L1_ENVS,
     "firmware/include/boards/heltec_v3.h": "heltec_v3",
     "firmware/include/boards/heltec_v4.h": "heltec_v4",
     "firmware/include/boards/heltec_v42.h": "heltec_v42",
     "firmware/include/boards/heltec_v43.h": "heltec_v43",
     "firmware/include/boards/heltec_tracker_v2.h": "heltec_tracker_v2",
     "firmware/include/boards/ikoka_stick.h": "ikoka_stick",
+    "firmware/include/boards/wio_tracker_l1_pro.h": "wio_tracker_l1_pro",
+    "firmware/boards/wio_tracker_l1_pro.json": "wio_tracker_l1_pro",
+    "firmware/include/boards/wio_tracker_l1_pro_1w.h": "wio_tracker_l1_pro_1w",
+    "firmware/boards/wio_tracker_l1_pro_1w.json": "wio_tracker_l1_pro_1w",
     "firmware/include/boards/xiao_wio_sx1262.h": "xiao_wio_sx1262",
     "firmware/include/boards/photon_1w_xiao_esp32c6.h": "photon_1w_xiao_esp32c6",
     "firmware/include/boards/rak3112_wismesh.h": "rak3112_wismesh",
@@ -202,8 +220,8 @@ BOARD_HEADER_TO_ENV = {
     "firmware/boards/gat562_30s_t9.json": "gat562_30s_t9",
     "firmware/variants/GAT562_30S_T9/variant.cpp": "gat562_30s_t9",
     "firmware/variants/GAT562_30S_T9/variant.h": "gat562_30s_t9",
-    "firmware/include/t9_pages.h": "gat562_30s_t9",
-    "firmware/include/t9_display.h": "gat562_30s_t9",
+    "firmware/include/t9_pages.h": ("gat562_30s_t9", "wio_tracker_l1_pro", "wio_tracker_l1_pro_1w"),
+    "firmware/include/t9_display.h": ("gat562_30s_t9", "wio_tracker_l1_pro", "wio_tracker_l1_pro_1w"),
     "firmware/tests/t9_pages_test.cpp": "gat562_30s_t9",
     "firmware/tests/gat562_t9_board_test.cpp": "gat562_30s_t9",
     "firmware/tools/test_gat562_t9.py": "gat562_30s_t9",

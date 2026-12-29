@@ -5,6 +5,12 @@ release and its matching firmware assets for installation.
 
 For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openhop_modem/releases).
 
+## Unreleased
+
+### Added
+
+- Separate USB modem builds for the Seeed Studio Wio Tracker L1 Pro and L1 Pro 1W, with OLED status pages and joystick navigation. Use the matching build for your model; the 1W has a dedicated amplifier drive limit.
+
 ## [v1.6.0](https://github.com/openhop-dev/openhop_modem/releases/tag/v1.6.0) - 2026-12-28
 
 > **Ethernet-only ESP32 modems:** Before upgrading, make sure your controller

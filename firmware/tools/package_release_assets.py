@@ -89,6 +89,13 @@ def checksummed_files(asset_dir: Path) -> list[Path]:
         files.append(source)
     if not files:
         raise SystemExit(f"No assets listed in {sums_path}")
+    if asset_dir.name in ("wio_tracker_l1_pro", "wio_tracker_l1_pro_1w"):
+        if sorted(p.name for p in files) != ["firmware.hex", "firmware.uf2", "firmware.zip"]:
+            raise SystemExit(f"Invalid or incomplete Wio Tracker bundle: {asset_dir}")
+        with zipfile.ZipFile(asset_dir / "firmware.zip") as dfu:
+            # Terminate the ID: the standard Pro name is a prefix of the 1W name.
+            if asset_dir.name.encode("ascii") + b"\0" not in dfu.read("firmware.bin"):
+                raise SystemExit(f"Wrong Wio Tracker application for {asset_dir.name}")
     if asset_dir.name == "gat562_30s_t9":
         if sorted(p.name for p in files) != ["firmware.hex", "firmware.uf2", "firmware.zip"]:
             raise SystemExit(f"Invalid or incomplete T9 bundle: {asset_dir}")

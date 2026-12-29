@@ -7,6 +7,13 @@
 class OpenHopSX1262 : public SX1262 {
 public:
     using SX1262::SX1262;
+#if defined(BOARD_WIO_TRACKER_L1_PRO_1W)
+    // RadioLib calls this virtual setter inside both begin and beginFSK.
+    // Its optimization table can command more than the external PA tolerates.
+    int16_t setOutputPower(int8_t power) override {
+        return SX1262::setOutputPower(power > 12 ? 12 : power, false);
+    }
+#endif
     int16_t startReceive() override;
     int16_t applyRegisterPatch08B5();
     struct IrqSample { int16_t spiResult; uint16_t flags; bool valid; };
