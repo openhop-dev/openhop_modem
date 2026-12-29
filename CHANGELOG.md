@@ -5,7 +5,7 @@ release and its matching firmware assets for installation.
 
 For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openhop_modem/releases).
 
-## v1.6.0 - Unreleased
+## [v1.6.0](https://github.com/openhop-dev/openhop_modem/releases/tag/v1.6.0) - 2026-12-28
 
 > **Ethernet-only ESP32 modems:** Before upgrading, make sure your controller
 > uses the same TCP token as the modem. The modem now enforces any saved token
@@ -20,7 +20,7 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
 #### GDFU: update another device over the air
 
 - A compatible host can now use the modem to discover and update a nearby
-  device with a GDFU bootloader. All 24 SX1262 builds include the
+  device with a GDFU bootloader. All 25 SX1262 builds include the
   [GDFU profile](docs/protocol.md#gfsk-packet-sessions) for **915 MHz only**.
 - USB uses the primary radio. TCP selects the radio by port. On EtherMesh-Duo,
   you can leave RF1 on LoRa and run the update through RF2 (default port
