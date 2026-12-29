@@ -5,13 +5,7 @@ release and its matching firmware assets for installation.
 
 For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openhop_modem/releases).
 
-## Unreleased
-
-### Added
-
-- Separate USB modem builds for the Seeed Studio Wio Tracker L1 Pro and L1 Pro 1W, with OLED status pages and joystick navigation. Use the matching build for your model; the 1W has a dedicated amplifier drive limit.
-
-## [v1.6.0](https://github.com/openhop-dev/openhop_modem/releases/tag/v1.6.0) - 2026-12-28
+## [v1.6.0](https://github.com/openhop-dev/openhop_modem/releases/tag/v1.6.0) - 2026-12-29
 
 > **Ethernet-only ESP32 modems:** Before upgrading, make sure your controller
 > uses the same TCP token as the modem. The modem now enforces any saved token
@@ -19,6 +13,12 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
 
 ### Added
 
+- **Seeed Studio Wio Tracker L1 Pro** (`wio_tracker_l1_pro`) and **L1 Pro 1W**
+  (`wio_tracker_l1_pro_1w`): separate USB-CDC modem builds with SH1106 OLED
+  status pages and joystick navigation. GPS stays in standby.
+  **Use the build for your model.** The 1W build limits SX1262 drive to
+  12 dBm before the external amplifier. The display shows requested power,
+  not measured RF output.
 - **GAT562 30S T9** (`gat562_30s_t9`): USB-CDC modem support with an OLED
   status and radio display, joystick-controlled screen sleep and wake, and
   battery voltage on the display and over USB.
@@ -26,7 +26,7 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
 #### GDFU: update another device over the air
 
 - A compatible host can now use the modem to discover and update a nearby
-  device with a GDFU bootloader. All 25 SX1262 builds include the
+  device with a GDFU bootloader. All 27 SX1262 builds include the
   [GDFU presets](docs/protocol.md#gfsk-packet-sessions) for 433, 868 and 915 MHz.
   **Only 915 MHz has been tested over the air.** The 433 and 868 MHz presets
   are hardware-untested and require a host that can select them.
