@@ -30,6 +30,8 @@ Select the exact board with its `BOARD_*` definition in `firmware/platformio.ini
 | **MeshSmith EtherMesh-1W** | ESP32-P4 (RISC-V) | E22P/SX1262 class 1 W | **Ethernet** |
 | **MeshSmith EtherMesh-Duo** | ESP32-P4 (RISC-V) | Two RAK13302/SX1262 slots; RF1-only default, RF2 optional | **Ethernet**, one configurable TCP port per slot |
 | **Heltec T114** | nRF52840 | bare SX1262 + TFT 135×240 | **none** — USB-CDC + UART only |
+| **Seeed Wio Tracker L1 Pro** | nRF52840 | SX1262 | **none** — USB-CDC only |
+| **Seeed Wio Tracker L1 Pro 1W** | nRF52840 | SX1262 + external PA | **none** — USB-CDC only |
 | **GAT562 30S T9** | nRF52840 | SX1262 + external PA (1 W class) | **none** — USB-CDC only |
 | **RAK4631 USB** | nRF52840 (RAK4631) | SX1262 in-module | **none** — USB-CDC only |
 | **RAK4631 WisMesh Ethernet** | nRF52840 (RAK4631) + RAK13800/W5100S | SX1262 in-module | **Ethernet** (W5100S) — TCP port 5055, USB-CDC fallback |
@@ -93,6 +95,37 @@ No sensor configuration is required; an absent sensor leaves the modem
 operational and reports unavailable readings. Run the Station G2/G3 host
 regressions with `python3 firmware/tools/test_environment_sensor.py` (requires
 PlatformIO, gcc, and g++; the runner fetches the pinned Bosch library if needed).
+
+### Seeed Wio Tracker L1 Pro and Pro 1W
+
+Both ports are USB CDC modems without GNSS data, BLE, battery monitoring or
+network services. The L76K standby input (D0/P1.09) is held LOW, not power-cut.
+No GPS UART is opened. The joystick center (D29/P1.05, active LOW with pull-up)
+controls the display, not the separate program button.
+
+Both [MeshCore L1](https://github.com/meshcore-dev/MeshCore/tree/main/variants/wio-tracker-l1)
+and 1W profiles use a 128×64 SH1106 at 0x3D (alternate 0x3C), with no OLED
+reset or switched rail. Meshtastic defines `USE_SSD1306`, but the driver here
+follows MeshCore. Use the actual `variant.cpp` maps, not the conflicting L1
+comments: upstream D14/D15 are SDA P0.06 and SCL P0.05. This modem uses raw
+GPIO numbers 6/5, **not** 14/15; P0.14 is reserved for the 1W RF rail.
+SPI SCK/MISO/MOSI use P0.30/03/28;
+NSS/reset/BUSY/DIO1 use P1.14/P1.07/P1.10/P0.07. DIO3 supplies 1.8 V to the TCXO.
+
+- `wio_tracker_l1_pro`: P1.08 RXEN plus DIO2, up to 22 dBm chip power.
+- `wio_tracker_l1_pro_1w`: P0.14 enables the radio and amplifier rail, DIO2
+  alone switches RF. Leave VDET and P1.08 alone. Fixed SX1262 PA settings
+  bypass RadioLib's optimization table even during LoRa and GFSK startup.
+  The OLED's `TX` value shows the host request, not measured output. For
+  example, a 22 dBm request still limits **chip drive** to 12 dBm before
+  the external amplifier. Never use the standard Pro firmware on the 1W.
+
+Pin and power references: Meshtastic [L1](https://github.com/meshtastic/firmware/tree/develop/variants/nrf52840/seeed_wio_tracker_L1)
+and [Pro 1W](https://github.com/meshtastic/firmware/tree/develop/variants/nrf52840/seeed_wio_tracker_L1_Pro_1W).
+The MeshCore [1W profile](https://github.com/meshcore-dev/MeshCore/tree/main/variants/wio-tracker-l1-1w)
+uses a different nominal TX setting; do not use it as a chip-drive limit.
+After building, run `python3 firmware/tools/test_gfsk_radiolib.py --board <env> --tx`
+from the repository root to check the driver with simulated hardware.
 
 ### GAT562 30S T9
 

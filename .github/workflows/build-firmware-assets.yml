@@ -182,6 +182,12 @@ jobs:
             --pio "$PIO" \
             $clean_flag
 
+      - name: Verify Wio Tracker display, radio and DFU package
+        if: matrix.env == 'wio_tracker_l1_pro' || matrix.env == 'wio_tracker_l1_pro_1w'
+        run: |
+          python3 firmware/tools/test_wio_l1_display.py 'firmware/${{ matrix.env }}'
+          python3 firmware/tools/test_gfsk_radiolib.py --board '${{ matrix.env }}' --tx
+
       - name: Upload firmware assets
         uses: actions/upload-artifact@v7
         with:

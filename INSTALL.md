@@ -27,6 +27,8 @@ your board:
 | MeshSmith EtherMesh-1W | `ethermesh_1w` (v0.1–v1.99), `ethermesh_1w_v3` (v3.1–v3.99) | `ethermesh-1w-<mac3>.local` | **Ethernet** |
 | MeshSmith EtherMesh-Duo | `ethermesh_duo` (P4 v3.1–v3.99) | `ethermesh-duo-<mac3>.local` | **Ethernet**, default RF1 TCP5055 / RF2 TCP5056 |
 | Heltec T114 | `heltec_t114` | n/a | none — USB-CDC + UART only |
+| Seeed Wio Tracker L1 Pro | `wio_tracker_l1_pro` | n/a | none — USB-CDC only |
+| Seeed Wio Tracker L1 Pro 1W | `wio_tracker_l1_pro_1w` | n/a | none — USB-CDC only |
 | GAT562 30S T9 | `gat562_30s_t9` | n/a | none — USB-CDC only |
 | RAK4631 USB | `rak4631_usb` | n/a | none — USB-CDC only |
 | RAK4631 WisMesh Ethernet Gateway | `rak4631_wismesh_eth` | n/a (use DHCP lease/IP) | **Ethernet** (W5100S, TCP 5055 + WebUI/API 80) — no mDNS; WebUI OTA disabled; Bluetooth DFU OTA supported |
@@ -121,7 +123,27 @@ bootloader flow; there are no ESP32-style bootloader/partition offsets for
 these targets.
 
 `<env>` for nRF52 is one of: `heltec_t114`, `xiao_nrf52_wio`,
-`gat562_30s_t9`, `rak4631_usb`, `rak4631_wismesh_eth`, or `rak3401`.
+`wio_tracker_l1_pro`, `wio_tracker_l1_pro_1w`, `gat562_30s_t9`, `rak4631_usb`, `rak4631_wismesh_eth`, or `rak3401`.
+
+#### Seeed Wio Tracker L1 Pro and Pro 1W
+
+**Never install the standard Pro image on the 1W.** Verify the hardware label,
+not just the USB ID. Use `wio_tracker_l1_pro` for the standard Pro and
+`wio_tracker_l1_pro_1w` for the external-PA version. Both require a compatible
+UF2 bootloader with S140 7.3.0 (FWID `0x0123`, application at `0x27000`).
+Check the bootloader information first; an application UF2 does not install
+or upgrade the SoftDevice.
+
+From `firmware/`, build with `pio run -e <env>`. With the correct antenna or
+load attached, enter the bootloader by double-reset and copy only the matching
+`.pio/build/<env>/firmware.uf2` to the boot volume. Reconnect over native USB
+CDC and check `GET_VERSION` before configuring a legal band and power. The
+OLED shows the openHop splash, then radio state, seconds since the last valid
+USB command (not DTR), packet counts and last RSSI/SNR. Tap joystick center
+for frequency, SF, bandwidth, coding rate, chip drive, sync and preamble.
+Tap again for screen-off confirmation; hold center for one second to confirm,
+tap to cancel or press center to wake. This never puts the radio to sleep.
+GPS is not available over USB. See the [RF limits](docs/hardware.md#seeed-wio-tracker-l1-pro-and-pro-1w).
 
 #### GAT562 30S T9
 
@@ -238,7 +260,8 @@ release RESET, release BOOT.
 ### 1d. OTA updates after the first flash
 
 **Only ESP32-family targets with the OTA/HTTP stack** support WebUI firmware
-upload. Most nRF52 targets (`heltec_t114`, `xiao_nrf52_wio`, `gat562_30s_t9`, `rak4631_usb`, and
+upload. Most nRF52 targets (`heltec_t114`, `xiao_nrf52_wio`, `wio_tracker_l1_pro`,
+`wio_tracker_l1_pro_1w`, `gat562_30s_t9`, `rak4631_usb`, and
 `rak3401`)
 use USB with `pio run -e <env> -t upload` (Adafruit nRF52 DFU). The RAK4631
 WisMesh Ethernet Gateway is the exception: it supports OTA updates through its

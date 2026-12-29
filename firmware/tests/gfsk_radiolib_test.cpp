@@ -37,6 +37,11 @@ struct Recorder : RadioLibHal {
     void spiBeginTransaction() override {}
     void spiEndTransaction() override {}
     void spiTransfer(uint8_t* out, size_t n, uint8_t* in) override {
+#if defined(BOARD_WIO_TRACKER_L1_PRO_1W)
+        // Inspect every command, including intermediate begin/FSK/restore writes.
+        if (out[0] == 0x95) assert(n == 5 && out[1] == 4 && out[2] == 7 && out[3] == 0 && out[4] == 1);
+        if (out[0] == 0x8e) assert(n == 3 && int8_t(out[1]) >= -9 && int8_t(out[1]) <= 12);
+#endif
         trace.emplace_back(out, out+n);
         memset(in, 0, n);
         if (n > 1) in[1] = 0x24;
@@ -98,7 +103,22 @@ static void reply(const ResponseRoute&, uint8_t cmd, const uint8_t* p, uint16_t 
 }
 int main() {
     RadioRuntime owner(0, RadioLayout::at(0), {current, current, reply, nullptr, nullptr});
+#if defined(BOARD_WIO_TRACKER_L1_PRO) || defined(BOARD_WIO_TRACKER_L1_PRO_1W)
+    assert(BOARD.pin_lora_nss == 46 && BOARD.pin_lora_rst == 39 && BOARD.pin_lora_busy == 42);
+    assert(BOARD.pin_lora_dio1 == 7 && BOARD.pin_lora_sck == 30 && BOARD.pin_lora_miso == 3 && BOARD.pin_lora_mosi == 28);
+    assert(!BOARD.has_network && BOARD.pin_user_button == 37 && BOARD.pin_gps_uart_rx == -1);
+    assert(BOARD.rf_switch.dio2_as_rf_switch && BOARD.rf_switch.tx_pin == -1);
+#if defined(BOARD_WIO_TRACKER_L1_PRO_1W)
+    assert(BOARD.max_tx_power_dbm == 12 && BOARD.rf_switch.en_pin == 14 && BOARD.rf_switch.rx_pin == -1);
+#else
+    assert(BOARD.max_tx_power_dbm == 22 && BOARD.rf_switch.en_pin == -1 && BOARD.rf_switch.rx_pin == 40);
+#endif
+#endif
     assert(owner.begin());
+#if defined(BOARD_WIO_TRACKER_L1_PRO_1W)
+    recorder.expect({0x95,4,7,0,1});
+    recorder.expect({0x8e,12,4});
+#endif
     Bytes originalFrequency;
     for (const auto& transaction : recorder.trace)
         if (transaction[0] == 0x86) originalFrequency = transaction;
