@@ -14,8 +14,8 @@ primary-radio-only.
 
 All current SX1262 modem builds include GFSK session v1 over the existing
 framed protocol. Ordinary clients stay in LoRa without negotiation. A board
-name is not a capability check: probe the selected, enabled radio. The preset
-is **915 MHz only**; verify the installed radio, filters, antenna and regional
+name is not a capability check: probe the selected, enabled radio. The host selects
+the preset explicitly; verify the installed radio, filters, antenna and regional
 rules before use. Build support does not certify the physical RF path.
 
 | Connection | Radio selection |
@@ -28,7 +28,7 @@ A disabled port's radio cannot be revived by a session request. Never move a
 session to a different port or transport. Select the [matching P4 image](p4-silicon.md)
 by board and chip revision, not the displayed suffix.
 
-A compatible controller can temporarily switch its radio to the 915 MHz
+A compatible controller can temporarily switch its radio to a supported
 GDFU profile. Discovery is receive-only. Sending requires an explicit duplex
 request. The modem moves opaque packets. The host handles target selection, image
 validation, update policy, retries and confirmation of installation. These
@@ -63,7 +63,7 @@ errors use `CMD_ERROR` with the existing one-byte code.
 
 | Byte | Direction / name | Exact payload |
 |---|---|---|
-| `A0` | host `GFSK_ENTER` | `version:u8=1, preset:u8=3, ttl_ms:u16, cookie:u32` |
+| `A0` | host `GFSK_ENTER` | `version:u8=1, preset:u8 (1, 2 or 3), ttl_ms:u16, cookie:u32` |
 | `A1` | host `GFSK_STATUS` | empty; never returns a cookie |
 | `A2` | host `GFSK_RENEW` | `cookie:u32, ttl_ms:u16` |
 | `A3` | host `GFSK_EXIT` | `cookie:u32` (special recovery below) |
@@ -83,9 +83,23 @@ Packet length is 1–255. `rssi_sync` is the SX1262 GFSK RssiSync byte; dBm =
 these events. The modem passes duplicate packets unchanged, and does not
 validate an application CRC or infer that a target is present.
 
-Preset 3 matches the **beacon** settings of the
+The host chooses a preset for each RX or duplex session. The modem does not
+infer it from LoRa settings or scan other bands. Match the target bootloader:
+
+| ID | Band | Center frequency | Over-the-air validation |
+|---|---|---|---|
+| 1 | 433 MHz | 433.175 MHz | Untested |
+| 2 | 868 MHz | 864.100 MHz | Untested |
+| 3 | 915 MHz | 915.000 MHz | Successful transfers |
+
+These [preset IDs and frequencies](https://github.com/jbrazio/gdfu-bootloader/blob/v2026.12.3/src/radio/gdfu_radio_profile.c)
+apply to this modem firmware. Capability bits do not enumerate presets. Older
+modems may reject IDs 1 and 2. Treat rejection as unsupported; never retry on
+another band automatically. The examples below use ID 3.
+
+All three use the **beacon** settings of the
 [GDFU target](https://github.com/jbrazio/gdfu-bootloader/blob/be9fbb88f3e09c5b73e5dac8d844fd4b1bc8e3ef/docs/PROTOCOL_DFU_GFSK.md):
-915.000 MHz, 80 kbit/s, ±28 kHz, Gaussian BT 0.5, 187.2 kHz RX bandwidth,
+80 kbit/s, ±28 kHz, Gaussian BT 0.5, 187.2 kHz RX bandwidth,
 32-bit preamble, 16-bit detector, sync `13 37`, no addressing, variable length,
 two-byte **non-inverted** PHY CRC (initial `1D0F`, polynomial `1021`), whitening
 seed `0100`, boosted RX. The native SX1262 peer retains its reset whitening
@@ -195,7 +209,7 @@ On network boards, authenticated `GET /api/radios` adds an `operating`
 object per radio. Serial-only hosts use `GFSK_STATUS` and framed results. Read `mode`, `activity` and `active_frequency_hz`
 (null when not operating). `radio` remains the retained LoRa profile, not
 the active GFSK frequency. `tx_ready` describes LoRa readiness. For GFSK,
-`operating.session` gives `profile` (3 = 915 MHz), `duplex`, `remaining_ms`
+`operating.session` gives `profile` (preset ID above), `duplex`, `remaining_ms`
 (modem TTL, not the host lease), `rx`, `tx` and `drops`. It is null outside
 a GFSK session. Session counts start at entry, not renewal. RX counts events
 passed to the reply hook; TX counts local TX_DONE, not remote ACKs. The

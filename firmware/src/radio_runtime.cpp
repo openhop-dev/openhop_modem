@@ -225,8 +225,8 @@ RxDiagnostics RadioRuntime::rxDiagnostics() const {
                        !configApplied_ ? "Configuration failed" : "RX not ready";
     } else if (out.gfsk) {
         out.mode = "GFSK"; out.activity = "Listening";
-        out.activeHz = 915000000;
-        out.profile = profile915;
+        out.activeHz = gfskFrequencyHz(gfsk_.preset);
+        out.profile = gfsk_.preset;
         out.remainingMs = gfskRemainingMs(out.nowMs);
         out.sessionRx = out.gfskDelivered - gfsk_.rxBase;
         out.sessionTx = out.gfskTx - gfsk_.txBase;

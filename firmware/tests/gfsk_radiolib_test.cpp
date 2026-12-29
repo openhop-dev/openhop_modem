@@ -148,6 +148,31 @@ int main() {
     const RadioConfig cfg{910525000,62500,7,5,18,0x12,32};
     assert(owner.command(0x10,reinterpret_cast<const uint8_t*>(&cfg),sizeof(cfg),ownerRoute));
     assert(result.front()==0x12 && owner.txReady());
+    for (uint8_t preset : {1, 2}) {
+        clockMs += 101;
+        const uint8_t lease[] = {1,preset,0x10,0x27,1,2,3,4,1};
+        recorder.trace.clear();
+        assert(owner.command(CMD_GFSK_ENTER, lease, sizeof(lease), ownerRoute));
+        assert(result == Bytes({0xa4,1,1,preset,3,0x10,0x27,0,0}));
+        const uint32_t hz = preset == 1 ? 433175000u : 864100000u;
+        const uint32_t target = (uint64_t(hz) << 25) / 32000000u;
+        uint32_t word = 0;
+        for (const auto& t : recorder.trace) if (t[0] == 0x86 && t.size() == 5)
+            word = uint32_t(t[1]) << 24 | uint32_t(t[2]) << 16 | uint32_t(t[3]) << 8 | t[4];
+        // RadioLib accepts float MHz, so allow one float ULP at 864 MHz.
+        assert(word + 64 >= target && word <= target + 64);
+        recorder.expect(preset == 1 ? Bytes{0x98,0x6b,0x6f} : Bytes{0x98,0xd7,0xdb});
+        const uint8_t packet[] = {1,2,3,4,1,0,0x55};
+        result.clear();
+        assert(owner.command(CMD_GFSK_TX, packet, sizeof(packet), ownerRoute));
+        owner.serviceIrq();
+        recorder.expect({0x83,0,10,0});
+        recorder.irq=1; recorder.edge(); owner.serviceIrq();
+        assert(result.front()==CMD_GFSK_TX_RESULT && result.at(7)==0 && recorder.gfskListening);
+        assert(owner.command(CMD_GFSK_EXIT, enter+4, 4, ownerRoute));
+        assert(owner.txReady() && owner.config().freq_hz == cfg.freq_hz);
+    }
+    clockMs += 101;
     const uint8_t dual[]={1,3,0x10,0x27,1,2,3,4,1};
     assert(owner.command(0xa0,dual,sizeof(dual),ownerRoute));
     assert(result==Bytes({0xa4,1,1,3,3,0x10,0x27,0,0}));

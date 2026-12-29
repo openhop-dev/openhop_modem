@@ -177,7 +177,9 @@ remains the default. This does not replace the modem's own OTA or USB updater.
 - Probe the selected endpoint with `GET_RF_CAPS`, not a board name or version.
   Discovery is RX-only. TX needs a host-configured radio and an explicit duplex
   grant. TCP transfers also require a configured token and authentication.
-- Only the 915 MHz preset is implemented. Verify the fitted module, antenna,
+- The host selects 433 MHz (433.175 MHz), 868 MHz (864.100 MHz) or 915 MHz
+  (915.000 MHz). **Only 915 MHz has been tested over the air.** A host that
+  only requests 915 MHz will still use 915 MHz. Verify the fitted module, antenna,
   region, power limits and target bootloader. Firmware support does not prove
   on-air operation on every board or band.
 

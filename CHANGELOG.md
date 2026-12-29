@@ -21,7 +21,9 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
 
 - A compatible host can now use the modem to discover and update a nearby
   device with a GDFU bootloader. All 25 SX1262 builds include the
-  [GDFU profile](docs/protocol.md#gfsk-packet-sessions) for **915 MHz only**.
+  [GDFU presets](docs/protocol.md#gfsk-packet-sessions) for 433, 868 and 915 MHz.
+  **Only 915 MHz has been tested over the air.** The 433 and 868 MHz presets
+  are hardware-untested and require a host that can select them.
 - USB uses the primary radio. TCP selects the radio by port. On EtherMesh-Duo,
   you can leave RF1 on LoRa and run the update through RF2 (default port
   `5056`) when fitted and enabled.

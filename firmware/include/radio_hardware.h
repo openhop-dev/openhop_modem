@@ -15,7 +15,7 @@ public:
 #if OPENHOP_GFSK_RX
     // begin()/beginFSK() reset the silicon but not RadioLib's frequency cache.
     void invalidateCalibration() { freqMHz = 0; }
-    bool beginGfskRx(float tcxo);
+    bool beginGfskRx(uint32_t frequencyHz, float tcxo);
     bool readPendingFifo(uint8_t* payload, uint8_t& length, uint8_t* gfskRssi);
     bool armGfskRx();
 #if OPENHOP_GFSK_TX

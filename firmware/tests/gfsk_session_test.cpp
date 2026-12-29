@@ -259,7 +259,7 @@ int main(int argc, char** argv) {
     const auto busy = frame(CMD_ERROR, {ERR_RADIO_BUSY});
     const auto denied = frame(CMD_ERROR, {ERR_UNAUTHORIZED});
     for (Bytes input : {Bytes{}, Bytes{1,3}, Bytes{1,3,1,0,1,2,3,4}, Bytes{1,3,0xff,0xff,1,2,3,4},
-                        Bytes{1,2,0x10,0x27,1,2,3,4}, Bytes{1,3,0x10,0x27,0,0,0,0}})
+                        Bytes{1,4,0x10,0x27,1,2,3,4}, Bytes{1,3,0x10,0x27,0,0,0,0}})
         assert(request(b, 0xa0, input) == bad && !chip->gfsk);
     chip->irq = RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED;
     assert(request(b, 0xa0, enter) == frame(CMD_ERROR, {ERR_CHANNEL_BUSY}));
@@ -276,6 +276,27 @@ int main(int argc, char** argv) {
     const Bytes settings(raw, raw+sizeof(cfg));
     assert(request(b, CMD_SET_CONFIG, settings) == frame(CMD_CONFIG_RESP, settings));
     assert(request(b, CMD_SET_AUTO_CAD, {1}) == frame(CMD_SET_AUTO_CAD_RESP, {0}));
+    for (uint8_t bad : {0, 4, 255}) {
+        Bytes invalid = enter;
+        invalid[1] = bad;
+        assert(request(b, 0xa0, invalid) == frame(CMD_ERROR, {ERR_INVALID_CONFIG}));
+        assert(!chip->gfsk && chip->freq == 906.125f);
+    }
+    for (uint8_t preset : {1, 2, 3}) {
+        const uint32_t hz = preset == 1 ? 433175000 : preset == 2 ? 864100000 : 915000000;
+        for (int tx = 0; tx <= OPENHOP_GFSK_TX; ++tx) {
+            Bytes lease = tx ? duplex : enter;
+            lease[1] = preset;
+            const auto ack = frame(0xa4, {1,1,preset,uint8_t(tx ? 3 : 1),0x10,0x27,0,0});
+            assert(request(b, 0xa0, lease) == ack);
+            assert(request(b, 0xa1) == ack);
+            const auto view = status(id).rxDiagnostics;
+            assert(view.profile == preset && view.activeHz == hz && view.duplex == bool(tx));
+            assert(chip->freq == (preset == 1 ? 433.175f : preset == 2 ? 864.1f : 915.0f));
+            assert(request(b, 0xa3, cookie) == idle);
+            assert(!chip->gfsk && chip->freq == 906.125f);
+        }
+    }
     clockMs = UINT32_MAX - 4500;
     assert(request(b, 0xa0, enter) == active && chip->gfsk && chip->boost);
     const auto before = chip->calls.size();

@@ -2,12 +2,12 @@
 #if OPENHOP_GFSK_RX
 #include "radio_hardware.h"
 
-bool OpenHopSX1262::beginGfskRx(float tcxo) {
+bool OpenHopSX1262::beginGfskRx(uint32_t frequencyHz, float tcxo) {
     invalidateCalibration();
     uint8_t sync[] = {0x13, 0x37};
     // RadioLib caches the packet parameters and reissues them at each RX arm.
     // 32 preamble bits + 16 sync bits select the 16-bit preamble detector.
-    return beginFSK(915.0f, 80.0f, 28.0f, 187.2f, 10, 32, tcxo) == RADIOLIB_ERR_NONE &&
+    return beginFSK(static_cast<float>(frequencyHz / 1000000.0), 80.0f, 28.0f, 187.2f, 10, 32, tcxo) == RADIOLIB_ERR_NONE &&
            setDataShaping(RADIOLIB_SHAPING_0_5) == RADIOLIB_ERR_NONE &&
            setSyncWord(sync, sizeof(sync)) == RADIOLIB_ERR_NONE &&
            variablePacketLengthMode(255) == RADIOLIB_ERR_NONE &&

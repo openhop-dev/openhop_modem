@@ -10,7 +10,7 @@ uint32_t read32(const uint8_t* p) { return read16(p) | (uint32_t(read16(p + 2)) 
 bool validTtl(uint16_t ms) { return ms >= 1000 && ms <= 30000; }
 }
 
-bool RadioRuntime::enterGfsk(const ResponseRoute& route, uint32_t cookie, uint16_t ttl) {
+bool RadioRuntime::enterGfsk(const ResponseRoute& route, uint32_t cookie, uint16_t ttl, uint8_t preset) {
     // The LoRa config, host authorization, CAD and standby remain in
     // place. Lock their writers BEFORE the first fallible hardware change.
     gfsk_.savedBoost = rxBoost_.enabled; // retain across recovery retries
@@ -20,6 +20,7 @@ bool RadioRuntime::enterGfsk(const ResponseRoute& route, uint32_t cookie, uint16
     resetRxPoll();
     gfsk_.mode = Mode::GfskRx;
     gfsk_.route = route;
+    gfsk_.preset = preset;
     gfsk_.cookie = cookie;
     gfsk_.ttl = ttl;
     gfsk_.drops = 0;
@@ -29,7 +30,7 @@ bool RadioRuntime::enterGfsk(const ResponseRoute& route, uint32_t cookie, uint16
     chip().clearDio1Action();
     irqPending_ = false;
     if (chip().standby() != RADIOLIB_ERR_NONE ||
-        !chip().beginGfskRx(h.use_dio3_tcxo ? h.tcxo_voltage : 0.0f) ||
+        !chip().beginGfskRx(gfskFrequencyHz(preset), h.use_dio3_tcxo ? h.tcxo_voltage : 0.0f) ||
         !applyBoardOptions(true, true)) return false;
 #if OPENHOP_GFSK_TX
     // Request minimum chip drive; external PA gain is board-dependent.
@@ -250,7 +251,7 @@ void RadioRuntime::serviceGfsk() {
         // CRC packets never take the copy path. last is exactly the checked
         // pollRx sample here; armGfskRx below will clear its hardware flags.
         ++rxDiag_.gfskCrc;
-        rxDiag_.crcHistory.record(rxDiag_.last, profile915, rxDiag_.gfskCrc, irqCount_);
+        rxDiag_.crcHistory.record(rxDiag_.last, gfsk_.preset, rxDiag_.gfskCrc, irqCount_);
     }
     if (!chip().armGfskRx()) {
         ++rxDiag_.rearmFailures;
@@ -321,7 +322,7 @@ void RadioRuntime::gfskStatus(const ResponseRoute& r) {
 #if OPENHOP_GFSK_TX
     if (active && gfskTx_.allowed) flags |= 2;
 #endif
-    const uint8_t data[] = {version, uint8_t(gfsk_.mode), uint8_t(active ? profile915 : 0), flags,
+    const uint8_t data[] = {version, uint8_t(gfsk_.mode), uint8_t(active ? gfsk_.preset : 0), flags,
                             uint8_t(left), uint8_t(left >> 8), uint8_t(gfsk_.drops), uint8_t(gfsk_.drops >> 8)};
     reply(CMD_GFSK_STATUS_RESP, data, sizeof(data), r);
 }
@@ -340,7 +341,7 @@ void RadioRuntime::gfskCommand(uint8_t cmd, const uint8_t* p, uint16_t len, cons
     constexpr bool duplex = false;
 #endif
     if (cmd == CMD_GFSK_ENTER) {
-        if (!p || (len != 8 && !duplex) || p[0] != version || p[1] != profile915 ||
+        if (!p || (len != 8 && !duplex) || p[0] != version || !gfskFrequencyHz(p[1]) ||
             !validTtl(read16(p + 2)) || !read32(p + 4)) { error(ERR_INVALID_CONFIG, r); return; }
         if (gfsk_.mode == Mode::RestoreFault) { error(ERR_RADIO_FAULT, r); return; }
         if (busy() || queuedRequests()) { error(ERR_RADIO_BUSY, r); return; }
@@ -357,7 +358,7 @@ void RadioRuntime::gfskCommand(uint8_t cmd, const uint8_t* p, uint16_t len, cons
         }
         gfskTx_.allowed = duplex;
 #endif
-        if (!enterGfsk(r, read32(p + 4), read16(p + 2))) {
+        if (!enterGfsk(r, read32(p + 4), read16(p + 2), p[1])) {
             error(restoreLoRa() ? ERR_RADIO_INIT : ERR_RADIO_FAULT, r);
             return;
         }

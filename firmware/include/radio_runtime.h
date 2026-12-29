@@ -111,6 +111,7 @@ private:
         uint32_t cookie = 0, since = 0;
         uint16_t ttl = 0, drops = 0;
         Mode mode = Mode::LoRa;
+        uint8_t preset = 0;
         bool savedBoost = false, restoring = false;
         uint32_t rxBase = 0, txBase = 0, dropBase = 0;
     } gfsk_;
@@ -126,7 +127,7 @@ private:
     void serviceGfskTx();
     void finishGfskTx(uint8_t status, const char* reason, uint32_t us = UINT32_MAX);
 #endif
-    bool enterGfsk(const ResponseRoute&, uint32_t cookie, uint16_t ttl);
+    bool enterGfsk(const ResponseRoute&, uint32_t cookie, uint16_t ttl, uint8_t preset);
     // RX-only fallback. Neither the candidate nor the poll can complete TX/CAD.
     RxDiagnostics rxDiag_;
     uint32_t guardSinceMs_ = 0;
@@ -140,7 +141,15 @@ private:
     void resetRxPoll();
     uint16_t pollRx(bool asserted, bool notified, bool gfsk);
     void recoverLoRa(uint16_t flags);
-    static constexpr uint8_t profile915 = 3;
+    // GDFU beacon profile IDs, not the nominal regional band names.
+    static uint32_t gfskFrequencyHz(uint8_t preset) {
+        switch (preset) {
+            case 1: return 433175000u;
+            case 2: return 864100000u;
+            case 3: return 915000000u;
+            default: return 0;
+        }
+    }
     uint16_t gfskRemainingMs(uint32_t now) const {
         const uint32_t elapsed = now - gfsk_.since;
         return gfsk_.mode == Mode::GfskRx && elapsed < gfsk_.ttl ? gfsk_.ttl - elapsed : 0;

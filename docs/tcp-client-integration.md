@@ -177,7 +177,7 @@ peer. A successful TCP write only enqueues bytes; it is not TX completion either
 ### Temporary GFSK sessions on EtherMesh-1W
 
 Check `GET_RF_CAPS` on the existing connection before requesting the
-[915 MHz GDFU profile](protocol.md#gfsk-packet-sessions). A four-byte
+[GDFU preset matching the target bootloader](protocol.md#gfsk-packet-sessions). A four-byte
 little-endian mask with bit `0x10` supports RX. Both bits in `0x30` are
 necessary for a duplex request but do not guarantee admission. Set a TCP token
 and authenticate for duplex. A saved token also applies to normal Ethernet
