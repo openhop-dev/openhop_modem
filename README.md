@@ -64,7 +64,7 @@ to copy a driver from this repository or use a modem-specific Repeater image.
 
 | Family | Network transport | Selection notes |
 |---|---|---|
-| Heltec V3, V4, V4.2, V4.3 and Wireless Tracker V2 | Wi-Fi | Use the exact board/FEM revision. |
+| Heltec V3, V4, V4.2, V4.3, V4.3 R8 and Wireless Tracker V2 | Wi-Fi | Use the exact board/FEM revision. |
 | LilyGO T3-S3, T-Beam-S3 Supreme and T-Beam 1W | Wi-Fi | Separate power, display and PA policies. |
 | XIAO ESP32-S3 Wio-SX1262, Ikoka Stick and RAK3112 WisMesh | Wi-Fi | Match the carrier and fitted RF module. |
 | MeshSmith Photon-1W ESP32-C6 | Wi-Fi | Dedicated C6/Photon profile. |

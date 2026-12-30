@@ -13,6 +13,8 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
 
 ### Added
 
+- Dedicated Heltec WiFi LoRa 32 V4.3 R8 modem build (`heltec_v43_r8`) with R8 display power, GNSS and battery wiring.
+
 - **Seeed Studio Wio Tracker L1 Pro** (`wio_tracker_l1_pro`) and **L1 Pro 1W**
   (`wio_tracker_l1_pro_1w`): separate USB-CDC modem builds with SH1106 OLED
   status pages and joystick navigation. GPS stays in standby.

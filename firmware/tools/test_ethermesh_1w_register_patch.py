@@ -19,6 +19,7 @@ POLICY = {
     'BOARD_HELTEC_V4': True,
     'BOARD_HELTEC_V42': True,
     'BOARD_HELTEC_V43': True,
+    'BOARD_HELTEC_V43_R8': True,
     'BOARD_IKOKA_STICK': False,
     'BOARD_LILYGO_T3S3': False,
     'BOARD_RAK3112_WISMESH': False,

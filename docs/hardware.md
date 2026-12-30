@@ -16,6 +16,7 @@ Select the exact board with its `BOARD_*` definition in `firmware/platformio.ini
 | **Heltec WiFi LoRa 32 V4** | ESP32-S3 | SX1262 + PA/LNA FEM | Wi-Fi |
 | **Heltec WiFi LoRa 32 V4.2** | ESP32-S3 | SX1262 + GC1109 FEM | Wi-Fi |
 | **Heltec WiFi LoRa 32 V4.3** | ESP32-S3 | SX1262 + KCT8103L FEM | Wi-Fi |
+| **Heltec WiFi LoRa 32 V4.3 R8** | ESP32-S3R8 | SX1262 + KCT8103L FEM | Wi-Fi |
 | **Heltec Wireless Tracker V2** | ESP32-S3 | SX1262 + KCT8103L PA/FEM + TFT 160×80 | Wi-Fi |
 | **Ikoka Stick** ([ndoo/ikoka-stick-meshtastic-device](https://github.com/ndoo/ikoka-stick-meshtastic-device)) | XIAO ESP32-S3 | Ebyte E22P868M30S, +30 dBm | Wi-Fi |
 | **Seeed XIAO Wio-SX1262** | XIAO ESP32-S3 | bare SX1262 | Wi-Fi |
@@ -50,6 +51,7 @@ Per-board highlights (full pin numbers in the headers, mDNS prefix is
 - **Heltec V3** — onboard SSD1306, bare SX1262, max 22 dBm.
 - **Heltec V4** — onboard SSD1306, SX1262 + V4.x PA/LNA front-end, native USB-CDC, max 22 dBm SX1262 command power.
 - **Heltec V4.2** — dedicated GC1109 PA/FEM build with VFEM/CSD enabled and GC1109 CPS driven high for full PA mode.
+- **Heltec V4.3 R8** — use `heltec_v43_r8` only. VEXT is GPIO40, GNSS power is GPIO42 and the battery divider has no enable pin. Do not cross-flash the standard V4.3 image. Hardware validation pending.
 - **Heltec V4.3** — dedicated KCT8103L PA/FEM build with SX1262 boosted RX gain enabled and FEM RX LNA bypassed by default for lower noise floor; the device web UI can toggle the external FEM RX LNA and set `agc.reset.interval` for periodic RX AGC resets during long idle periods.
 - **Heltec Wireless Tracker V2** — ESP32-S3 + SX1262 + KCT8103L PA/FEM, ST7735 TFT 160×80, native USB-CDC, max 22 dBm SX1262 command power.
 - **Ikoka Stick** — XIAO ESP32-S3 + E22P868M30S, EN-held + DIO2-as-RF-switch, external 1 W-class PA, external OLED. Chip drive and antenna-side output are different quantities; follow the fitted module and board policy.
