@@ -42,6 +42,8 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
 - The new [OTA page](docs/browser-ota.md) lets your browser check GitHub for
   the latest stable release and verify the download for your board and chip
   revision. Nothing installs automatically.
+- Official ESP32 builds include the openHop OTA verification key. Upgrade from
+  v1.5.0 with the matching app-only `firmware.bin` or USB first.
 - **Install & restart** requires a newer release signed with a key the modem
   trusts. Unsigned releases are download-only. After an install, the browser
   checks that the modem booted the expected firmware.

@@ -24,7 +24,7 @@ concurrency:
 jobs:
   package-and-upload:
     name: Package firmware from release tag
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Resolve release tag
@@ -52,9 +52,10 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Checkout the released tag
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ steps.release.outputs.tag }}
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          persist-credentials: false
 
       - name: Package and validate tracked firmware
         shell: bash
@@ -62,6 +63,7 @@ jobs:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
+          /usr/bin/python3 -IB firmware/tools/release_ota.py release --tag "$RELEASE_TAG"
           python3 firmware/tools/package_release_assets.py \
             --tag "$RELEASE_TAG" \
             --output-dir release-assets
