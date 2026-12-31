@@ -66,6 +66,11 @@ ENV_METADATA: dict[str, dict[str, str | bool]] = {
         "chip_family": "ESP32-S3",
         "web_manifest": True,
     },
+    "heltec_v43_r8": {
+        "name": "Heltec WiFi LoRa 32 V4.3 R8 openHop Modem",
+        "chip_family": "ESP32-S3",
+        "web_manifest": True,
+    },
     "heltec_tracker_v2": {
         "name": "Heltec Wireless Tracker V2 openHop Modem",
         "chip_family": "ESP32-S3",
@@ -195,6 +200,9 @@ BOARD_HEADER_TO_ENV = {
     "firmware/include/boards/heltec_v3.h": "heltec_v3",
     "firmware/include/boards/heltec_v4.h": "heltec_v4",
     "firmware/include/boards/heltec_v42.h": "heltec_v42",
+    "firmware/include/boards/heltec_v43_r8.h": "heltec_v43_r8",
+    "firmware/variants/heltec_wifi_lora_32_V4_R8/pins_arduino.h": "heltec_v43_r8",
+    "firmware/boards/heltec_wifi_lora_32_V4_R8.json": "heltec_v43_r8",
     "firmware/include/boards/heltec_v43.h": "heltec_v43",
     "firmware/include/boards/heltec_tracker_v2.h": "heltec_tracker_v2",
     "firmware/include/boards/ikoka_stick.h": "ikoka_stick",

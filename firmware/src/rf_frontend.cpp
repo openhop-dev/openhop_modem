@@ -23,7 +23,7 @@ Controller::Controller(const BoardConfig& hardware, bool primary)
     : hardware_(hardware), primary_(primary) {
 #ifdef ARDUINO_ARCH_ESP32
     if (primary_) {
-#if defined(BOARD_HELTEC_V43)
+#if defined(BOARD_HELTEC_V43) || defined(BOARD_HELTEC_V43_R8)
         heltecV43_ = true;
         agcKey_ = "v43_agc_sec";
 #elif defined(BOARD_STATION_G3)

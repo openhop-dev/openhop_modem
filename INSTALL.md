@@ -13,6 +13,7 @@ your board:
 | Heltec WiFi LoRa 32 V4 | `heltec_v4` | `heltec-v4-<mac3>.local` | Wi-Fi |
 | Heltec WiFi LoRa 32 V4.2 | `heltec_v42` | `heltec-v42-<mac3>.local` | Wi-Fi |
 | Heltec WiFi LoRa 32 V4.3 | `heltec_v43` | `heltec-v43-<mac3>.local` | Wi-Fi |
+| Heltec WiFi LoRa 32 V4.3 R8 | `heltec_v43_r8` | `heltec-v43-r8-<mac3>.local` | Wi-Fi |
 | Heltec Wireless Tracker V2 | `heltec_tracker_v2` | `tracker-v2-<mac3>.local` | Wi-Fi |
 | Ikoka Stick (XIAO ESP32-S3 + E22P868M30S) | `ikoka_stick` | `ikoka-<mac3>.local` | Wi-Fi |
 | Seeed XIAO Wio-SX1262 | `xiao_wio_sx1262` | `xiao-wio-<mac3>.local` | Wi-Fi |
@@ -101,7 +102,7 @@ data, and application at the offsets selected by the target's PlatformIO
 toolchain. In particular, ESP32-P4 bootloaders start at `0x2000`, so do not use
 a generic hand-written multi-image command for a fresh P4 install.
 
-`<env>` is one of: `heltec_v3`, `heltec_v4`, `heltec_v42`, `heltec_v43`,
+`<env>` is one of: `heltec_v3`, `heltec_v4`, `heltec_v42`, `heltec_v43`, `heltec_v43_r8`,
 `heltec_tracker_v2`, `ikoka_stick`, `xiao_wio_sx1262`, `photon_1w_xiao_esp32c6`,
 `lilygo_t3s3`, `lilygo_tbeam_s3_supreme`, `lilygo_tbeam_1w`, `rak3112_wismesh`, `esp32_p4_nano`,
 `ethermesh_1w`, `ethermesh_duo`, `station_g2`, or `station_g3`.
@@ -185,7 +186,7 @@ pip install esptool
 
 # Full flash (fresh board, first install) — replace the ENV/CHIP pair
 # with the row that matches your board:
-ENV=heltec_v3      ; CHIP=esp32s3   # also for heltec_v4 / heltec_v42 / heltec_v43 / heltec_tracker_v2 / ikoka_stick / xiao_wio_sx1262 / lilygo_t3s3 / lilygo_tbeam_s3_supreme / lilygo_tbeam_1w / rak3112_wismesh / station_g2 / station_g3
+ENV=heltec_v3      ; CHIP=esp32s3   # also for heltec_v4 / heltec_v42 / heltec_v43 / heltec_v43_r8 / heltec_tracker_v2 / ikoka_stick / xiao_wio_sx1262 / lilygo_t3s3 / lilygo_tbeam_s3_supreme / lilygo_tbeam_1w / rak3112_wismesh / station_g2 / station_g3
 # ENV=photon_1w_xiao_esp32c6 ; CHIP=esp32c6
 # ENV=esp32_p4_nano ; CHIP=esp32p4  # also for ethermesh_1w
 
