@@ -5,6 +5,14 @@ release and its matching firmware assets for installation.
 
 For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openhop_modem/releases).
 
+## Unreleased
+
+### Added
+
+- **Heltec WiFi LoRa 32 V4.3 R8** (`heltec_v43_r8`): a separate build for
+  the ESP32-S3R8 with 16 MB flash, octal PSRAM and R8-specific display power,
+  GNSS and battery wiring. Use `heltec_v43` for the standard V4.3 instead.
+
 ## [v1.6.0](https://github.com/openhop-dev/openhop_modem/releases/tag/v1.6.0) - 2026-12-29
 
 > **Ethernet-only ESP32 modems:** Before upgrading, make sure your controller
@@ -12,8 +20,6 @@ For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openh
 > at startup and on reconnect.
 
 ### Added
-
-- Dedicated Heltec WiFi LoRa 32 V4.3 R8 modem build (`heltec_v43_r8`) with R8 display power, GNSS and battery wiring.
 
 - **Seeed Studio Wio Tracker L1 Pro** (`wio_tracker_l1_pro`) and **L1 Pro 1W**
   (`wio_tracker_l1_pro_1w`): separate USB-CDC modem builds with SH1106 OLED
