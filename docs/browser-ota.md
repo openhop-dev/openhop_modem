@@ -27,21 +27,57 @@ OH1|env|tag|chip_id|min_rev|max_rev|boot_length|boot_sha256|table_length|table_s
 
 `ota.txt` appends `|` and a P-256 ECDSA/SHA-256 signature over that payload (lowercase fixed-width hex `r || s`, 64 bytes total), then LF. It is bounded to 512 characters before LF. Firmware matches the release signature to the pinned public point, not a key from GitHub. The public key is not a secret. There is no network key-enrollment or automatic key rotation.
 
-## Preparing a signed release
+## Production signing and recovery
 
-This is an explicit **pre-tag**, offline step, not a release action. Do not use a throwaway lab key for actual distribution. Keep the private signing key outside Git, the build tree, CI logs and the device. The helper uses Python 3.10+ with `cryptography` and an owner-managed unencrypted P-256 PEM; use a protected offline workspace with restrictive file permissions. Installers with different trust policies should use external signing over the same record format.
+The public trust anchor is `firmware/include/ota_public.hex` (uncompressed SEC1 P-256).
+Install a build containing that point using the normal app-only upload or USB path first.
+An earlier development build with the same version string may not have the pin.
+A newer signed build is required for direct browser installation; signing is not secure boot.
 
-* Choose an owner-approved P-256 public point (SEC1 uncompressed `04` followed by X and Y in lowercase hex) in `firmware/include/ota_public.hex` **before building**. A separate lab build may override its path with `OPENHOP_OTA_PUBLIC_FILE`. Compiling the verification key into the currently installed version is necessary before the *next* signed release can be installed. Provision that first version through the existing manual path. Never manufacture trust by fetching the public key alongside an application.
-* Build the correct source version, collect all canonical assets, and independently inspect and approve those artifacts. The signer checks the staged checksums, app marker, native hash and embedded public key. It does not make an unreviewed build trustworthy.
-* In the reviewed asset tree before creating the version tag, run this with real paths, version and environment directories. The helper writes only the selected targets' `ota.txt` and checksum lists. Do not pass nRF52 targets. Sign again only for a newly reviewed asset set; a rebuild intentionally removes previous sidecars.
+1. Review and merge the source PR into `main`. Review workflow and signer changes as
+   production access: the `firmware-signing` GitHub environment permits **only the
+   `main` branch**, no tags and no second approval. A change to trusted main code
+   could disclose the key. Protect merge access accordingly.
+2. **Build Firmware Assets** compiles at the triggering SHA. A separate read-only
+   runner gets this run's selected assets outside the checkout. Only the signing
+   step receives `OTA_SIGNING_PRIVATE_KEY` (unencrypted PKCS#8 PEM in the environment,
+   never a repository secret). It checks the board, version, chip, pin and hashes,
+   signs ESP32 OTA records and verifies them. nRF52 bundles retain their DFU format.
+   The unsigned and verified intermediate artifacts have one-day retention; neither
+   is a release. Cancel the run to stop before PR creation.
+3. A fresh runner verifies the full candidate tree without the private key, including
+   unchanged targets, and opens `automation/update-firmware-assets` against `main`.
+   Check the source SHA and generated files. Merge that PR **before** tagging the
+   resulting asset commit. The release workflow verifies the exact tag, signatures
+   and checksums before packaging. Do not move an existing tag.
+4. For a missing artifact, stale base or incomplete incremental set, dispatch the
+   build on current `main` with `variant=all`, `commit_artifacts=true`. A manual main
+   commit uses the same signer; artifact-only builds and non-main builds do not.
+   After a failure do not substitute unsigned files. For old unsigned releases,
+   use the original tagged workflow rather than the new verification gate.
+
+To check a complete asset tree locally with Python 3.10+ and `cryptography`:
 
 ```sh
-python3 firmware/tools/sign_ota.py --key "$OFFLINE_KEY" \
-  --public firmware/include/ota_public.hex --tag "$TAG" \
-  firmware/lilygo_t3s3 firmware/ethermesh_duo
+python3 -IB firmware/tools/release_ota.py release --tag v1.6.0
 ```
 
-* Include the reviewed signed metadata and checksums in the exact release tree. Package that tag with `package_release_assets.py`, verify ZIPs and outer checksums. The existing target ZIP is required. A separately published app-only file is optional; the browser can still download from the exact tagged commit. Do not re-tag old releases to add signatures. Existing unsigned release binaries cannot be retroactively identified by the new build marker. Keep firmware signing and release publication as separate permissions.
+**Recovery:** Keep encrypted recovery material and the passphrase under separate
+custody outside Git. If the secret is lost, verify the archived public point against
+an independently trusted release, confirm the environment's branch rule and restore
+only the environment secret. On a trusted admin machine use a pipe, without tracing:
+
+```bash
+set -o pipefail
+openssl pkey -in modem-production.encrypted.pem | gh secret set OTA_SIGNING_PRIVATE_KEY \
+  --env firmware-signing --repo openhop-dev/openhop_modem
+```
+
+Rebuild and verify a signed candidate before publishing. If the key is compromised,
+stop signing and remove the secret. There is no in-band key rotation: changing the
+pin requires a trusted manual update for deployed devices. Never provision a test key
+into production. For lab signing, override `OPENHOP_OTA_PUBLIC_FILE` only on an
+isolated build, then use `tools/sign_ota.py --help` from `firmware/`.
 
 ## Memory and verification
 
