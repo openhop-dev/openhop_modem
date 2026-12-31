@@ -27,6 +27,7 @@
 #include <ETH.h>
 #include <WiFi.h>
 #include <esp_ota_ops.h>
+#include "github_ota_http.h"
 
 namespace OTAManager {
 
@@ -81,38 +82,15 @@ static bool saveHttpPassword(const String& password) {
 
 static void sendSimplePage(const __FlashStringHelper* title,
                            const __FlashStringHelper* heading,
-                           const __FlashStringHelper* message) {
-    String messageStr(message);
-    String body = F("<!DOCTYPE html><html><head><meta charset='utf-8'>"
-                    "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-                    "<title>");
-    body += String(title);
-    body += F("</title></head>"
-              "<body style='font-family:system-ui,sans-serif;max-width:540px;"
-              "margin:2em auto;padding:0 1em;color:#222'>"
-              "<h2>");
-    body += String(heading);
-    body += F("</h2><p>");
-    body += messageStr;
-    body += F("</p><p><a href='/'>Back to OTA page</a></p></body></html>");
-    httpServer->send(200, "text/html; charset=utf-8", body);
-}
-
-static void sendSimplePage(const __FlashStringHelper* title,
-                           const __FlashStringHelper* heading,
                            const String& message) {
-    String body = F("<!DOCTYPE html><html><head><meta charset='utf-8'>"
-                    "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-                    "<title>");
+    String body(WebUiShared::pageHead);
+    body += F("<title>");
     body += String(title);
-    body += F("</title></head>"
-              "<body style='font-family:system-ui,sans-serif;max-width:540px;"
-              "margin:2em auto;padding:0 1em;color:#222'>"
-              "<h2>");
+    body += F("</title></head><body style='max-width:540px;margin:2em auto;padding:0 1em'><h2>");
     body += String(heading);
     body += F("</h2><p>");
     body += message;
-    body += F("</p><p><a href='/'>Back to OTA page</a></p></body></html>");
+    body += F("</p><p><a href='/'>Back to dashboard</a></p></body></html>");
     httpServer->send(200, "text/html; charset=utf-8", body);
 }
 
@@ -241,6 +219,9 @@ static void populateRadioModels(WebUiShared::Model& model) {
         endpoint.counters.crcErrors = snap.status.crc_errors;
         endpoint.counters.lastRssiDbm = snap.status.last_rssi;
         endpoint.counters.lastSnrDb = snap.status.last_snr / 10.0f;
+#if OPENHOP_GFSK_RX
+        endpoint.rxDiagnostics = snap.rxDiagnostics;
+#endif
         endpoint.counters.noiseFloorDbm = snap.status.noise_floor_x10 / 10.0f;
         model.radios.push_back(endpoint);
     }
@@ -1167,10 +1148,32 @@ static bool checkAuth() {
     return true;
 }
 
+// WebServer::send(const char*) first builds a full-size Arduino String.
+// Keep the renderer buffer alive until the synchronous, length-based write ends.
+static void sendHtml(const std::string& page) {
+    httpServer->setContentLength(page.size());
+    httpServer->send(200, "text/html; charset=utf-8");
+    httpServer->sendContent(page.data(), page.size());
+}
+
+static void handleOtaPage() {
+    if (!checkAuth()) return;
+    // The update page has no live widgets. Do not collect the radio bank,
+    // satellite list, command counters, network leases or saved credentials.
+    WebUiShared::Model model;
+    model.board = BOARD.name;
+    model.firmware = std::string(GithubOta::versionTag()) + "-" + BOARD.fw_suffix;
+    model.hostname = hostname.c_str();
+    model.capabilities.mdns = true;
+    model.capabilities.httpFirmwareUpload = true;
+    model.capabilities.updateAvailable = true;
+    model.capabilities.writableManagement = true;
+    sendHtml(WebUiShared::renderOtaPage(model));
+}
+
 static void handleRoot() {
     if (!checkAuth()) return;
-    const std::string rendered = WebUiShared::renderRootPage(buildWebUiModel());
-    httpServer->send(200, "text/html; charset=utf-8", rendered.c_str());
+    sendHtml(WebUiShared::renderRootPage(buildWebUiModel()));
 }
 
 [[maybe_unused]] static void handleRootLegacy() {
@@ -1347,10 +1350,19 @@ static void handleRoot() {
     httpServer->send(200, "text/html; charset=utf-8", body);
 }
 
+static void handleSettingsPage() {
+    if (!checkAuth()) return;
+    sendHtml(WebUiShared::renderSettingsPage(buildWebUiModel()));
+}
+
+static void handleNetworkPage() {
+    if (!checkAuth()) return;
+    sendHtml(WebUiShared::renderNetworkPage(buildWebUiModel()));
+}
+
 static void handleStats() {
     if (!checkAuth()) return;
-    const std::string rendered = WebUiShared::renderStatsPage(buildWebUiModel());
-    httpServer->send(200, "text/html; charset=utf-8", rendered.c_str());
+    sendHtml(WebUiShared::renderStatsPage(buildWebUiModel()));
 }
 
 [[maybe_unused]] static void handleStatsLegacy() {
@@ -1721,16 +1733,8 @@ static void handleHostnameSave() {
                   httpServer->client().remoteIP().toString().c_str(),
                   requested.c_str());
 
-    String body = F("<!DOCTYPE html><html><head><meta charset='utf-8'>"
-                    "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-                    "<title>Hostname saved</title></head>"
-                    "<body style='font-family:system-ui,sans-serif;max-width:540px;"
-                    "margin:2em auto;padding:0 1em;color:#222'>"
-                    "<h2>Hostname saved</h2>"
-                    "<p>The modem will reboot now and come back with the updated hostname.</p>"
-                    "<p><a href='/'>Back to OTA page</a></p>"
-                    "</body></html>");
-    httpServer->send(200, "text/html; charset=utf-8", body);
+    sendSimplePage(F("Hostname saved"), F("Hostname saved"),
+                   F("The modem will reboot now and come back with the updated hostname."));
     delay(500);
     ESP.restart();
 }
@@ -2171,7 +2175,11 @@ void begin(const String& hn, const String& tk) {
     configureArduinoOTA();
 
     httpServer = new WebServer(HTTP_PORT);
+    GithubOta::bind(*httpServer, checkAuth);
+    httpServer->on("/ota", HTTP_GET, handleOtaPage);
     httpServer->on("/",       HTTP_GET,  handleRoot);
+    httpServer->on("/settings", HTTP_GET, handleSettingsPage);
+    httpServer->on("/network", HTTP_GET, handleNetworkPage);
     httpServer->on("/stats",  HTTP_GET,  handleStats);
     httpServer->on("/api/temp", HTTP_GET, handleApiTemp);
     httpServer->on("/api/system", HTTP_GET, handleApiSystem);
@@ -2220,7 +2228,10 @@ void begin(const String& hn, const String& tk) {
 void loop() {
     if (!started) return;
     ArduinoOTA.handle();
-    if (httpServer) httpServer->handleClient();
+    if (httpServer) {
+        httpServer->handleClient();
+        GithubOta::discardIncomplete();
+    }
     if (!markedValid) attemptMarkValid();
 }
 

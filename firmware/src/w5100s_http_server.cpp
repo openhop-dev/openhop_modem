@@ -11,9 +11,14 @@ RouteAction classifyRoute(HttpRequest::Method method, const char* route) {
     if (method == HttpRequest::Method::GET) {
         if (std::strcmp(route, "/") == 0) return RouteAction::ROOT_HTML;
         if (std::strcmp(route, "/stats") == 0) return RouteAction::STATS_HTML;
+        if (std::strcmp(route, "/settings") == 0) return RouteAction::SETTINGS_HTML;
+        if (std::strcmp(route, "/network") == 0) return RouteAction::NETWORK_HTML;
         if (std::strcmp(route, "/api/temp") == 0) return RouteAction::TEMP_JSON;
         if (std::strcmp(route, "/api/system") == 0) return RouteAction::SYSTEM_JSON;
         if (std::strcmp(route, "/api/radio") == 0) return RouteAction::RADIO_JSON;
+#if OPENHOP_GFSK_RX
+        if (std::strcmp(route, "/api/radios") == 0) return RouteAction::RADIOS_JSON;
+#endif
         if (std::strcmp(route, "/api/network") == 0) return RouteAction::NETWORK_JSON;
         if (std::strcmp(route, "/api/stats") == 0) return RouteAction::STATS_JSON;
         if (std::strcmp(route, "/api/config") == 0) return RouteAction::CONFIG_JSON;
@@ -367,17 +372,51 @@ __attribute__((noinline)) void dispatchManagementPost() {
     if (clientState == ClientState::WRITING) armTransition(response.transition);
 }
 
+#if OPENHOP_GFSK_RX
+// Single-slot W5100S: reuse the existing projection for saved LoRa fields.
+// Keep this snapshot off the renderer's stack and never query the chip here.
+__attribute__((noinline)) void appendRadioSnapshot(WebUiShared::Model& model) {
+    RuntimeStats::RadioSnapshot snap{};
+    if (!RuntimeStats::captureRadio(0, snap)) return;
+    model.radios.emplace_back();
+    auto& radio = model.radios.back();
+    radio.id = snap.id;
+    radio.label = snap.label ? snap.label : "";
+    radio.tcpPort = snap.tcpPort;
+    radio.enabled = snap.enabled;
+    radio.ready = snap.ready;
+    radio.txReady = snap.txReady;
+    radio.busy = snap.busy;
+    radio.connectedClientIp = model.connectedClientIp;
+    radio.radio = model.radio;
+    radio.counters = model.counters;
+    radio.rxDiagnostics = snap.rxDiagnostics;
+}
+#endif
+
 __attribute__((noinline)) void dispatchReadOnly(RouteAction action) {
-    const WebUiShared::Model model = buildModel();
+    WebUiShared::Model model = buildModel();
+#if OPENHOP_GFSK_RX
+    if (action == RouteAction::ROOT_HTML || action == RouteAction::STATS_HTML ||
+        action == RouteAction::RADIOS_JSON) appendRadioSnapshot(model);
+#endif
     switch (action) {
         case RouteAction::ROOT_HTML:
             queueResponse(200, "text/html; charset=utf-8", WebUiShared::renderRootPage(model)); break;
+        case RouteAction::SETTINGS_HTML:
+            queueResponse(200, "text/html; charset=utf-8", WebUiShared::renderSettingsPage(model)); break;
+        case RouteAction::NETWORK_HTML:
+            queueResponse(200, "text/html; charset=utf-8", WebUiShared::renderNetworkPage(model)); break;
         case RouteAction::STATS_HTML:
             queueResponse(200, "text/html; charset=utf-8", WebUiShared::renderStatsPage(model)); break;
         case RouteAction::TEMP_JSON:
             queueResponse(200, "application/json; charset=utf-8", WebUiShared::renderTempJson(model)); break;
         case RouteAction::SYSTEM_JSON:
             queueResponse(200, "application/json; charset=utf-8", WebUiShared::renderSystemJson(model)); break;
+#if OPENHOP_GFSK_RX
+        case RouteAction::RADIOS_JSON:
+            queueResponse(200, "application/json; charset=utf-8", WebUiShared::renderRadiosJson(model)); break;
+#endif
         case RouteAction::RADIO_JSON:
             queueResponse(200, "application/json; charset=utf-8", WebUiShared::renderRadioJson(model)); break;
         case RouteAction::NETWORK_JSON:

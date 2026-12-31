@@ -81,6 +81,8 @@ Run the offline workflow regression checks with:
 
 ```bash
 python3 firmware/tools/test_firmware_asset_workflow.py -v
+python3 firmware/tools/test_gat562_t9.py
+python3 firmware/tools/test_battery_gpio_safety.py
 ```
 
 ## Board and runtime changes

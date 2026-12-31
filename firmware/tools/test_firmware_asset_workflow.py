@@ -20,9 +20,9 @@ def steps():
 
 
 class FirmwareAssetWorkflowTests(unittest.TestCase):
-    def test_both_main_pr_paths_use_dedicated_token_and_report_failures(self):
-        pr_steps = [step for step in steps() if "uses: peter-evans/create-pull-request@v7" in step]
-        self.assertEqual(len(pr_steps), 2, "cover automatic and manual-on-main PR creation")
+    def test_main_pr_paths_share_verified_publisher(self):
+        pr_steps = [step for step in steps() if "uses: peter-evans/create-pull-request@" in step]
+        self.assertEqual(len(pr_steps), 1, "cover automatic and manual-on-main PR creation")
         for step in pr_steps:
             with self.subTest(step=step.splitlines()[0]):
                 self.assertIn(f"          token: {TOKEN}\n", step)
@@ -31,6 +31,24 @@ class FirmwareAssetWorkflowTests(unittest.TestCase):
                 self.assertNotIn("continue-on-error:", step)
         self.assertNotIn("gh pr merge", WORKFLOW.read_text())
         self.assertNotIn("enable-pull-request-automerge", WORKFLOW.read_text())
+
+    def test_signer_is_main_only_and_isolated(self):
+        text = WORKFLOW.read_text()
+        signer = text.split("  sign-main:\n")[1].split("  firmware-pr:\n")[0]
+        publisher = text.split("  firmware-pr:\n")[1]
+        self.assertEqual(text.count("secrets.OTA_SIGNING_PRIVATE_KEY"), 1)
+        for marker in ("environment: firmware-signing", "github.ref == 'refs/heads/main'",
+                       "needs: [select, build-main]", "contents: read", "persist-credentials: false",
+                       "secrets.OTA_SIGNING_PRIVATE_KEY", "release_ota.py sign"):
+            self.assertIn(marker, signer)
+        for marker in ("actions/cache", "pip install", "FIRMWARE_PR_TOKEN", "contents: write"):
+            self.assertNotIn(marker, signer)
+        self.assertIn("needs: [select, sign-main]", publisher)
+        self.assertLess(publisher.index("release_ota.py stage"), publisher.index("create-pull-request@"))
+        self.assertIn("github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch'", text)
+        release = WORKFLOW.with_name("publish-firmware-release-assets.yml").read_text()
+        self.assertLess(release.index("release_ota.py release"), release.index("package_release_assets.py"))
+        self.assertNotIn("OTA_SIGNING_PRIVATE_KEY", release)
 
     def test_preflight_rejects_missing_secret_without_printing_present_value(self):
         preflight = [step for step in steps() if "name: Check firmware PR token" in step]

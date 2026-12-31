@@ -273,6 +273,11 @@ namespace EthernetManager {
 // compile unchanged.
 #if defined(BOARD_HELTEC_T114)
 #  include "tft_display.h"
+#elif defined(BOARD_WIO_TRACKER_L1_PRO) || defined(BOARD_WIO_TRACKER_L1_PRO_1W)
+#  define WIO_L1_OLED
+#  include "t9_display.h"
+#elif defined(BOARD_GAT562_30S_T9)
+#  include "t9_display.h"
 #else
 #  include "display_stub.h"
 #endif
@@ -290,8 +295,15 @@ static _WiFiStub WiFi;
 
 // ─── Version ─────────────────────────────────────────────────
 // Base version is shared by every board; the board's fw_suffix
-// distinguishes one binary from another (e.g. "v1.5.0-ikoka").
-#define FW_VERSION_BASE "v1.5.0"
+// distinguishes one binary from another (e.g. "v1.6.0-ikoka").
+#define FW_VERSION_BASE "v1.6.0"
+#if defined(ARDUINO_ARCH_ESP32) && defined(PLATFORMIO)
+#include "ota_identity.h"
+namespace GithubOta {
+const char* identity() { return "openhop-app:" OPENHOP_ENV ":" FW_VERSION_BASE; }
+const char* versionTag() { return FW_VERSION_BASE; }
+}
+#endif
 static String fwVersion;   // populated in setup()
 
 // ─── Task watchdog — self-heal on loop() hang ───────────────
@@ -410,6 +422,9 @@ bool captureRadio(size_t index, RadioSnapshot& out) {
     out.txReady = owner->txReady(); out.standby = owner->standby();
     out.busy = owner->busy(); out.autoCadEnabled = owner->autoCad();
     out.radio = owner->config(); out.status = owner->status();
+#if OPENHOP_GFSK_RX
+    out.rxDiagnostics = owner->rxDiagnostics();
+#endif
     return true;
 }
 }
@@ -912,7 +927,10 @@ static bool startRadioListeners(const String& token) {
     for (size_t i = 0; i < radioOwnerCount; ++i) ports[i] = RadioLayout::port(i, WifiManager::getConfig().tcpPort);
 #ifdef ARDUINO_ARCH_ESP32
     TCPServer::setRadioFrameErrorHandler(noteRadioFrameError);
-    return TCPServer::beginRadios(ports, radioOwnerCount, token,
+    // Honor the saved token on lease-capable listeners even when the
+    // Ethernet-only startup path passes an empty Wi-Fi token.
+    const String& listenerToken = OPENHOP_GFSK_RX ? WifiManager::getConfig().tcpToken : token;
+    return TCPServer::beginRadios(ports, radioOwnerCount, listenerToken,
         static_cast<RadioCommandHandler>(processHostCommand));
 #else
     if (radioOwnerCount != 1) return false;
@@ -1159,6 +1177,7 @@ void setup() {
         otaStarted = true;
     }
 
+#if !defined(BOARD_GAT562_30S_T9) && !defined(WIO_L1_OLED)
     oled.showStatus(0, 0,
                     BOARD.has_wifi ? WifiManager::getSSID() : "---",
                     EthernetManager::hasIP() ? EthernetManager::getIPString()
@@ -1167,6 +1186,7 @@ void setup() {
     currentScreen = Screen::STATUS;
     oledWakeUntil = millis() + OLED_WAKE_DURATION_MS;
     lastAutoCycleMs = millis();   // first auto-cycle fires SCREEN_AUTO_CYCLE_MS after splash
+#endif
 
 #if defined(ARDUINO_ARCH_ESP32) || \
     (defined(OPENHOP_RAK4631_GPS_SERIAL_ENABLE) && OPENHOP_RAK4631_GPS_SERIAL_ENABLE)
@@ -1244,6 +1264,12 @@ void loop() {
 
     // Invalidation precedes deferred mutations; every radio IRQ precedes host input.
     serviceRadioIrqs();
+#if OPENHOP_GFSK_TX
+    // Keep servicing *all* owners' IRQs above. Defer slower host, HTTP and
+    // display work during the bounded TX-to-RX critical window on any slot.
+    for (size_t i = 0; i < radioOwnerCount; ++i)
+        if (radioOwners[i]->gfskOnAir()) return;
+#endif
     kickStalledUsbSerialTx();
     serviceProtocolInput(Serial, serialParser, TransportSource::USB);
     if (uartEnabled) serviceProtocolInput(PROTO_UART, uartParser, TransportSource::UART);
@@ -1292,6 +1318,9 @@ void loop() {
     const RadioConfig currentConfig = radioAt(0) ? radioAt(0)->config() : RadioConfig{};
     StatusResp status = radioAt(0) ? radioAt(0)->status() : StatusResp{};
 
+#if defined(BOARD_GAT562_30S_T9) || defined(WIO_L1_OLED)
+    oled.service(millis(), currentConfig, status, lastUsbCmdMs);
+#else
     // PRG short-tap: cycle SLEEP → STATUS → RADIO → DIAGNOSTICS → STATUS → …
     // (Wi-Fi setup reset on 5 s hold-at-boot is handled in setup()/checkResetButton.)
     // Boards with pin_user_button < 0 (e.g. ESP32-P4-Nano where the BOOT
@@ -1406,4 +1435,5 @@ void loop() {
             }
         }
     }
+#endif
 }

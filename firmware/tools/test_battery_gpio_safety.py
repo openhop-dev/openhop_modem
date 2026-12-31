@@ -89,17 +89,36 @@ int main(){
  return failures ? 1 : 0;
 }
 '''
+T9 = TEST.split('int failures=')[0] + r'''
+#include <cassert>
+int main() {
+ const auto& c = BOARD.battery;
+ assert(c.pin == 5 && c.enable_pin == -1);
+ for(now=0;now<7;++now) BatteryMonitor::loop(c);
+ assert(BatteryMonitor::readMilliVolts(c)==UINT16_MAX);
+ BatteryMonitor::loop(c);
+ assert(BatteryMonitor::readMilliVolts(c)==3662); // 3000 counts, 5 V full scale
+ assert(calls.size()==11 && calls[0]==std::make_tuple(0,5,INPUT));
+ assert(calls[1]==std::make_tuple(3,-1,AR_INTERNAL_3_0));
+ assert(calls[2]==std::make_tuple(4,-1,12));
+ for(int i=3;i<11;++i) assert(calls[i]==std::make_tuple(5,5,0));
+ now+=4999; BatteryMonitor::loop(c); assert(calls.size()==11);
+ ++now; BatteryMonitor::loop(c); assert(calls.size()==15);
+ puts("PASS T9 battery: AIN3, scaling and refresh");
+}
+'''
 with tempfile.TemporaryDirectory(prefix="battery-gpio-test-") as directory:
     tmp = Path(directory)
     (tmp / "Arduino.h").write_text(ARDUINO)
     (tmp / "Wire.h").write_text(WIRE)
-    (tmp / "test.cpp").write_text(TEST)
     failed = False
-    for arch in ("ESP32", "NRF52"):
+    for arch, board, test in (("ESP32", "HELTEC_V3", TEST), ("NRF52", "HELTEC_V3", TEST),
+                              ("NRF52", "GAT562_30S_T9", T9)):
+        (tmp / "test.cpp").write_text(test)
         binary = tmp / arch
         subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra",
                         "-Wno-missing-field-initializers",  # intentional board defaults
-                        "-DARDUINO", "-DBOARD_HELTEC_V3", f"-DARDUINO_ARCH_{arch}",
+                        "-DARDUINO", f"-DBOARD_{board}", f"-DARDUINO_ARCH_{arch}",
                         f"-I{tmp}", f"-I{FW / 'include'}", str(tmp / "test.cpp"),
                         str(FW / "src/battery_monitor.cpp"), "-o", str(binary)], check=True)
         print(f"=== {arch} hardware-call contract ===", flush=True)

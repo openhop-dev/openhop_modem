@@ -21,7 +21,8 @@ public:
 };
 inline uint32_t clockMs=0, delayCalls=0;
 inline uint32_t millis(){return clockMs;}
-inline uint32_t micros(){return clockMs*1000;}
+inline uint32_t clockSubUs=0;
+inline uint32_t micros(){return clockMs*1000+clockSubUs;}
 inline void delay(uint32_t n){clockMs+=n;++delayCalls;}
 constexpr int OUTPUT=1, INPUT_PULLUP=2, LOW=0, HIGH=1, SERIAL_8N1=0;
 inline std::map<int,int> gpio;

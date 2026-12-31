@@ -1,10 +1,16 @@
 #pragma once
 
 #include <cstdint>
+#if OPENHOP_GFSK_RX
+#include "rx_diagnostics.h"
+#endif
 #include <string>
 #include <vector>
 
 namespace WebUiShared {
+
+// Shared pre-paint theme and base colors, including short result pages.
+extern const char pageHead[];
 
 struct Capabilities {
     bool wifi = false;
@@ -174,6 +180,9 @@ struct Model {
         std::string connectedClientIp;
         RadioModel radio;
         CountersModel counters;
+#if OPENHOP_GFSK_RX
+        RxDiagnostics rxDiagnostics;
+#endif
     };
     std::vector<RadioEndpointModel> radios;
     struct TcpPortModel {
@@ -217,6 +226,10 @@ std::string htmlEscape(const std::string& value);
 std::string jsonEscape(const std::string& value);
 std::string renderSetupPage(const SetupModel& model);
 std::string renderRootPage(const Model& model);
+std::string renderSettingsPage(const Model& model);
+// Empty for boards without an authenticated HTTP firmware-upload handler.
+std::string renderOtaPage(const Model& model);
+std::string renderNetworkPage(const Model& model);
 std::string renderStatsPage(const Model& model);
 std::string renderSystemJson(const Model& model);
 std::string renderRadioJson(const Model& model);

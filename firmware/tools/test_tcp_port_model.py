@@ -28,7 +28,7 @@ int main(){
  assert(model.radios.empty() && model.capabilities.tcpPortConfiguration && model.tcpPorts.size()==2);
  assert(model.tcpPorts[0].id==0 && model.tcpPorts[0].port==6200);
  assert(model.tcpPorts[1].id==1 && model.tcpPorts[1].port==6317);
- const auto html=WebUiShared::renderRootPage(model);
+ const auto html=WebUiShared::renderNetworkPage(model);
  assert(html.find("action='/tcp-ports'")!=std::string::npos);
  assert(html.find("value='6200'")!=std::string::npos && html.find("value='6317'")!=std::string::npos);
  std::cout<<"PASS actual port-model binding from declared layout and cold-loaded values without runtime snapshots\n";

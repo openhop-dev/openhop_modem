@@ -335,8 +335,8 @@ class BuildInfoTests(unittest.TestCase):
                 self.assertEqual(json.loads((out / "p4-build.json").read_text()), actual)
                 section = configparser.ConfigParser(interpolation=None)
                 section.read(FIRMWARE / "platformio.ini")
-                self.assertEqual(section["env:ethermesh_1w"]["extra_scripts"], "post:tools/platformio_p4_metadata.py")
-                self.assertEqual(section["env:esp32_p4_nano"]["extra_scripts"], "post:tools/platformio_p4_metadata.py")
+                self.assertEqual(section["env:ethermesh_1w"]["extra_scripts"].split(), ["pre:tools/ota_assets.py", "post:tools/platformio_p4_metadata.py"])
+                self.assertEqual(section["env:esp32_p4_nano"]["extra_scripts"].split(), ["pre:tools/ota_assets.py", "post:tools/platformio_p4_metadata.py"])
 
 
 class ProfileTests(unittest.TestCase):

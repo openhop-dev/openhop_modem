@@ -7,9 +7,14 @@ namespace W5100sHttpServer {
 enum class RouteAction : unsigned char {
     ROOT_HTML = 0,
     STATS_HTML,
+    SETTINGS_HTML,
+    NETWORK_HTML,
     TEMP_JSON,
     SYSTEM_JSON,
     RADIO_JSON,
+#if OPENHOP_GFSK_RX
+    RADIOS_JSON,
+#endif
     NETWORK_JSON,
     STATS_JSON,
     CONFIG_JSON,

@@ -98,7 +98,7 @@ int main(){
             '"../../src/config_portal.cpp"', '"' + str(portal) + '"'))
         subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
                         '-I' + str(STUBS), '-I' + str(ROOT / 'include'),
-                        str(fixture), '-o', str(binary)], check=True)
+                        str(fixture), str(ROOT / 'src/webui_shared.cpp'), '-o', str(binary)], check=True)
         for case in ['station', 'ipv6', 'missing', 'zero', 'ap_off', 'stale_ap', 'ap']:
             with self.subTest(case=case):
                 result = subprocess.run([str(binary), case], text=True, capture_output=True)

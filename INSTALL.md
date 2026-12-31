@@ -27,6 +27,9 @@ your board:
 | MeshSmith EtherMesh-1W | `ethermesh_1w` (v0.1–v1.99), `ethermesh_1w_v3` (v3.1–v3.99) | `ethermesh-1w-<mac3>.local` | **Ethernet** |
 | MeshSmith EtherMesh-Duo | `ethermesh_duo` (P4 v3.1–v3.99) | `ethermesh-duo-<mac3>.local` | **Ethernet**, default RF1 TCP5055 / RF2 TCP5056 |
 | Heltec T114 | `heltec_t114` | n/a | none — USB-CDC + UART only |
+| Seeed Wio Tracker L1 Pro | `wio_tracker_l1_pro` | n/a | none — USB-CDC only |
+| Seeed Wio Tracker L1 Pro 1W | `wio_tracker_l1_pro_1w` | n/a | none — USB-CDC only |
+| GAT562 30S T9 | `gat562_30s_t9` | n/a | none — USB-CDC only |
 | RAK4631 USB | `rak4631_usb` | n/a | none — USB-CDC only |
 | RAK4631 WisMesh Ethernet Gateway | `rak4631_wismesh_eth` | n/a (use DHCP lease/IP) | **Ethernet** (W5100S, TCP 5055 + WebUI/API 80) — no mDNS; WebUI OTA disabled; Bluetooth DFU OTA supported |
 | Seeed XIAO nRF52840 + Wio-SX1262 | `xiao_nrf52_wio` | n/a | none — USB-CDC only |
@@ -120,7 +123,59 @@ bootloader flow; there are no ESP32-style bootloader/partition offsets for
 these targets.
 
 `<env>` for nRF52 is one of: `heltec_t114`, `xiao_nrf52_wio`,
-`rak4631_usb`, `rak4631_wismesh_eth`, or `rak3401`.
+`wio_tracker_l1_pro`, `wio_tracker_l1_pro_1w`, `gat562_30s_t9`, `rak4631_usb`, `rak4631_wismesh_eth`, or `rak3401`.
+
+#### Seeed Wio Tracker L1 Pro and Pro 1W
+
+**Never install the standard Pro image on the 1W.** Verify the hardware label,
+not just the USB ID. Use `wio_tracker_l1_pro` for the standard Pro and
+`wio_tracker_l1_pro_1w` for the external-PA version. Both require a compatible
+UF2 bootloader with S140 7.3.0 (FWID `0x0123`, application at `0x27000`).
+Check the bootloader information first; an application UF2 does not install
+or upgrade the SoftDevice.
+
+From `firmware/`, build with `pio run -e <env>`. With the correct antenna or
+load attached, enter the bootloader by double-reset and copy only the matching
+`.pio/build/<env>/firmware.uf2` to the boot volume. Reconnect over native USB
+CDC and check `GET_VERSION` before configuring a legal band and power. The
+OLED shows the openHop splash, then radio state, seconds since the last valid
+USB command (not DTR), packet counts and last RSSI/SNR. Tap joystick center
+for frequency, SF, bandwidth, coding rate, chip drive, sync and preamble.
+Tap again for screen-off confirmation; hold center for one second to confirm,
+tap to cancel or press center to wake. This never puts the radio to sleep.
+GPS is not available over USB. See the [RF limits](docs/hardware.md#seeed-wio-tracker-l1-pro-and-pro-1w).
+
+#### GAT562 30S T9
+
+Select `gat562_30s_t9`. From a release, extract the outer device ZIP once.
+Use the **inner `firmware.zip`** intact for serial DFU. For source builds,
+run `python3 firmware/tools/build_firmware_assets.py --variant gat562_30s_t9`
+from the repository root. The application targets S140 6.1.1 (FWID `0x00B6`);
+do not replace the bootloader or SoftDevice.
+
+1. Close any application using the serial port. Confirm the T9 by product
+   and USB path, not just VID:PID (other boards share these IDs).
+2. From factory Meshtastic (`239a:8029`), open the serial port at 1200 baud
+   and close it with DTR dropped. The tested unit returned as `239a:002a`
+   (serial only). From openHop, `CMD_ENTER_BOOTLOADER` (`0x74`) instead
+   returned as `239a:0029` with serial and the `GAT562-BOOT` volume.
+3. Re-select the bootloader port. For either mode, use the following from
+   the extracted directory, substituting the current port:
+
+   ```sh
+   adafruit-nrfutil dfu serial -pkg firmware.zip -p /dev/ttyACM0 -b 115200
+   ```
+
+4. Reconnect to `GAT562-T9-openHop` (`239a:8029`). Check `GET_VERSION`,
+   `PING` and `GET_CONFIG`. Have the host reapply the intended channel after
+   reset; the shared boot default is 869.618 MHz. Check the region and power
+   before transmitting. The 22 dBm setting is **chip drive**, not PA output.
+
+Both serial paths were tested on Linux. A generated UF2 does not establish
+browser or drag-and-drop compatibility. See [display controls and battery
+readings](docs/hardware.md#gat562-30s-t9).
+
+#### Other nRF52 build notes
 
 A direct `pio run -e xiao_nrf52_wio` source build also creates
 `.pio/build/xiao_nrf52_wio/firmware.uf2` for drag-and-drop flashing.
@@ -205,7 +260,8 @@ release RESET, release BOOT.
 ### 1d. OTA updates after the first flash
 
 **Only ESP32-family targets with the OTA/HTTP stack** support WebUI firmware
-upload. Most nRF52 targets (`heltec_t114`, `xiao_nrf52_wio`, `rak4631_usb`, and
+upload. Most nRF52 targets (`heltec_t114`, `xiao_nrf52_wio`, `wio_tracker_l1_pro`,
+`wio_tracker_l1_pro_1w`, `gat562_30s_t9`, `rak4631_usb`, and
 `rak3401`)
 use USB with `pio run -e <env> -t upload` (Adafruit nRF52 DFU). The RAK4631
 WisMesh Ethernet Gateway is the exception: it supports OTA updates through its
@@ -214,6 +270,20 @@ activation and recovery would require a custom openHop Modem bootloader, which
 is not currently planned. Its generated `firmware.ota` is therefore
 packaging/staging groundwork only. Use the generated `firmware.zip` for
 Bluetooth DFU OTA; USB DFU remains available as a recovery path.
+
+For ESP32 modems, open **OTA** in the left menu (`/ota`). **Check for updates**
+asks your browser to look up the latest stable GitHub release for the exact
+board and silicon profile. It does not install anything. Download and verify a
+matching application to save it locally. **Install & restart** is available
+only for a newer signed update approved by the modem. Without a release key,
+GitHub checks and verified downloads still work, but direct installation is
+unavailable. An older release is never offered as an upgrade.
+
+**Local firmware upload** works without Internet access. Use a trusted app-only
+`firmware.bin` built for this exact board, never a factory, ZIP or bootloader
+image. Manual upload is independent of GitHub signature verification. Keep
+power connected and expect the modem's clients to disconnect during restart.
+See [browser OTA](docs/browser-ota.md) for prerequisites and verification.
 
 Once the board is on the LAN (Wi-Fi STA or Ethernet — ESP32 only) and
 visible via mDNS:
@@ -231,9 +301,17 @@ Hostname stems are listed in §1 (e.g. `heltec`, `heltec-v4`, `heltec-v42`,
 `lilygo-tbeam-s3-supreme`, `rak3112`, `station-g2`, `p4nano`). The board
 reboots after upload.
 The HTTP OTA page uses Basic Auth with username `admin` and default
-password `openhop`; change it from the OTA page after first network boot.
+password `openhop`; change it under **Settings → Access → HTTP Password** after first network boot.
 Rollback is **not** automatic on a broken image — keep the USB cable
 as a recovery fallback.
+
+**Ethernet-only modem upgrades to v1.6.0:** check the TCP token on the controlling
+host before updating. If the modem has a saved token, Ethernet now requires
+it even when Wi-Fi is absent. The HTTP password is separate. After reboot,
+confirm the controller reconnects, the intended radio shows LoRa at the
+expected frequency and new packets arrive. GFSK transfers to a remote target
+require a [compatible host and a duplex session](docs/protocol.md#gfsk-packet-sessions);
+they do not use the local modem's HTTP upload form.
 
 For the RAK4631, find the assigned address in the DHCP lease table and open
 `http://<rak-ip>/`. The initial HTTP credentials are `admin` / `openhop`.

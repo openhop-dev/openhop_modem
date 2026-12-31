@@ -32,12 +32,14 @@ int main(int argc, char** argv) {
     m.radios={first,second};
     m.tcpPorts={{first.id,first.label,first.tcpPort},{second.id,second.label,second.tcpPort}};
     const auto html=renderRootPage(m);
-    if (argc>1) std::ofstream(argv[1]) << html;
-    assert(html.find("action='/radios'")!=std::string::npos);
-    assert(html.find("name='rf0'")!=std::string::npos);
-    assert(html.find("name='rf1'")!=std::string::npos);
-    assert(html.find("Save &amp; Reboot")!=std::string::npos);
-    assert(html.find("does not cut electrical power")!=std::string::npos);
+    const auto settings=renderSettingsPage(m);
+    const auto networkPage=renderNetworkPage(m);
+    if (argc>1) std::ofstream(argv[1]) << networkPage;
+    assert(settings.find("action='/radios'")!=std::string::npos);
+    assert(settings.find("name='rf0'")!=std::string::npos);
+    assert(settings.find("name='rf1'")!=std::string::npos);
+    assert(settings.find("Save &amp; Reboot")!=std::string::npos);
+    assert(settings.find("does not cut electrical power")!=std::string::npos);
     const auto stats=renderStatsPage(m);
     for (const auto* text : {&html,&stats}) {
         assert(text->find("Forwarding is handled by openHop.")==std::string::npos);
@@ -61,7 +63,10 @@ int main(int argc, char** argv) {
     assert(stats.find("Radio endpoints")!=std::string::npos);
     assert(stats.find("<details class='radio-endpoint' open>")!=std::string::npos);
     assert(stats.find(".radio-endpoint .inside{margin-top:.75em}")!=std::string::npos);
-    assert(html.find("class='cli-example'")!=std::string::npos);
+    assert(settings.find("class='cli-example'")==std::string::npos);
+    const auto ota = renderOtaPage(m);
+    assert(ota.find("class='cli-example'")!=std::string::npos);
+    assert(ota.find("secret-test-fixture")==std::string::npos);
     const auto networkForm=[](const std::string& page) {
         const auto start=page.find("<form method='POST' action='/network'");
         assert(start!=std::string::npos);
@@ -76,8 +81,9 @@ int main(int argc, char** argv) {
         assert(end!=std::string::npos);
         return page.substr(start,end-start);
     };
-    const auto network=networkForm(html);
-    const auto ports=portForm(html);
+    const auto network=networkForm(networkPage);
+    const auto ports=portForm(networkPage);
+    assert(networkPage.find("<h2>Radio TCP ports</h2>")!=std::string::npos);
     assert(network.find("name='port'")==std::string::npos);
     assert(network.find("action='/tcp-ports'")==std::string::npos); // Not a nested form.
     assert(network.find("name='static'")!=std::string::npos);
@@ -90,7 +96,7 @@ int main(int argc, char** argv) {
     assert(ports.find(" readonly")==std::string::npos && ports.find("<output")==std::string::npos);
     assert(ports.find("min='1' max='65535' step='1' required")!=std::string::npos);
     assert(ports.find("Save TCP ports &amp; Reboot")!=std::string::npos);
-    assert(html.find("cannot be changed here")==std::string::npos);
+    assert(networkPage.find("cannot be changed here")==std::string::npos);
     for (unsigned count : {3U,4U}) {
         auto larger=m;
         while(larger.radios.size()<count) {
@@ -102,7 +108,7 @@ int main(int argc, char** argv) {
             larger.radios.push_back(endpoint);
             larger.tcpPorts.push_back({endpoint.id,endpoint.label,endpoint.tcpPort});
         }
-        const auto form=portForm(renderRootPage(larger));
+        const auto form=portForm(renderNetworkPage(larger));
         for (const auto& endpoint : larger.radios) {
             assert(form.find(htmlEscape(endpoint.label)+" TCP port")!=std::string::npos);
             assert(form.find("name='port"+std::to_string(endpoint.id)+"'")!=std::string::npos);
@@ -121,8 +127,8 @@ int main(int argc, char** argv) {
     m.radios[1].enabled=false;
     const auto disabled=renderRootPage(m);
     assert(disabled.find("Disabled")!=std::string::npos);
-    assert(disabled.find("name='rf1' value='1' checked")==std::string::npos);
-    assert(disabled.find("name='rf0' value='1' checked")!=std::string::npos);
+    assert(renderSettingsPage(m).find("name='rf1' value='1' checked")==std::string::npos);
+    assert(renderSettingsPage(m).find("name='rf0' value='1' checked")!=std::string::npos);
     assert(renderRadiosJson(m).find("\"enabled\":false")!=std::string::npos);
     // Match production capability/primary projection wiring: a disabled RF1
     // keeps the legacy Error projection, but multi-radio Stats must not show it
@@ -138,29 +144,29 @@ int main(int argc, char** argv) {
             endpoint.radio.state=endpoint.enabled ? "RX/Idle" : "Disabled";
         }
         const auto selectionStats=renderStatsPage(m);
-        assert(selectionStats.find("<h3>Radio</h3>")==std::string::npos &&
+        assert(selectionStats.find("<h2>Radio</h2>")==std::string::npos &&
                "multi-radio Stats must not display a duplicate legacy primary error");
         assert(selectionStats.find("Radio endpoints")!=std::string::npos);
         if (mask != 3U) assert(selectionStats.find("Disabled")!=std::string::npos);
     }
     auto fixedFallback=m;
     fixedFallback.radios.clear(); // No runtime snapshots: declared port controls still exist.
-    const auto fallbackPorts=portForm(renderRootPage(fixedFallback));
+    const auto fallbackPorts=portForm(renderNetworkPage(fixedFallback));
     assert(fallbackPorts.find("name='port0'")!=std::string::npos && fallbackPorts.find("name='port1'")!=std::string::npos);
     auto unavailable=m;
     unavailable.tcpPorts.clear();
-    assert(renderRootPage(unavailable).find("Radio port information is unavailable")!=std::string::npos);
-    assert(renderRootPage(unavailable).find("action='/tcp-ports'")==std::string::npos);
+    assert(renderNetworkPage(unavailable).find("Radio port information is unavailable")!=std::string::npos);
+    assert(renderNetworkPage(unavailable).find("action='/tcp-ports'")==std::string::npos);
     m.radios.clear(); m.tcpPorts.clear(); m.config.tcpPortReadOnly=false;
     m.capabilities.tcpPortConfiguration=false;
-    const auto legacyNetwork=networkForm(renderRootPage(m));
+    const auto legacyNetwork=networkForm(renderNetworkPage(m));
     assert(legacyNetwork.find("type='number' name='port'")!=std::string::npos);
     assert(legacyNetwork.find("value='5055'")!=std::string::npos);
     assert(legacyNetwork.find(" readonly")==std::string::npos);
     assert(legacyNetwork.find("<output")==std::string::npos);
-    assert(renderStatsPage(m).find("<h3>Radio</h3>")!=std::string::npos); // Legacy section retained.
+    assert(renderStatsPage(m).find("<h2>Radio</h2>")!=std::string::npos); // Legacy section retained.
     assert(renderRootPage(m).find("Radio endpoints")==std::string::npos);
     assert(renderRootPage(m).find("Radio status")==std::string::npos);
-    assert(renderRootPage(m).find("value='5055' readonly")==std::string::npos);
+    assert(renderNetworkPage(m).find("value='5055' readonly")==std::string::npos);
     assert(renderStatsJson(m).find("\"radios\"")==std::string::npos);
 }

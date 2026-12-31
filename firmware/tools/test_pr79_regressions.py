@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix='pr79-host-') as directory:
         subprocess.run([str(binary)], check=True)
         print('PASS ' + name, flush=True)
 
-    for board in ('HELTEC_T114', 'XIAO_NRF52_WIO', 'RAK4631_WISMESH_ETH', 'RAK4631_USB', 'RAK3401'):
+    for board in ('HELTEC_T114', 'XIAO_NRF52_WIO', 'RAK4631_WISMESH_ETH', 'RAK4631_USB', 'RAK3401', 'GAT562_30S_T9'):
         run(board, '''#include "board_config.h"
 #include <cassert>
 int main(){assert(BOARD.max_tx_power_dbm>=21 && BOARD.max_tx_power_dbm<=22); assert(BOARD.thermistor.ntc_pin==-1);

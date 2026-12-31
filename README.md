@@ -71,6 +71,9 @@ to copy a driver from this repository or use a modem-specific Repeater image.
 | Station G2 and Station G3 | Wi-Fi | High-power PA/LNA and board-specific controls. |
 | MeshSmith EtherMesh-1W | Ethernet | Select MeshSmith EtherMesh-1W in the browser flasher. |
 | Waveshare ESP32-P4-Nano | Ethernet or Wi-Fi | Runtime fallback, not simultaneous ETH/Wi-Fi with the radio. |
+| [Seeed Wio Tracker L1 Pro](INSTALL.md#seeed-wio-tracker-l1-pro-and-pro-1w) | USB-CDC only | SH1106 OLED, SX1262 with RXEN. |
+| [Seeed Wio Tracker L1 Pro 1W](INSTALL.md#seeed-wio-tracker-l1-pro-and-pro-1w) | USB-CDC only | SH1106 OLED, external PA; 12 dBm maximum chip drive. |
+| [GAT562 30S T9](INSTALL.md#gat562-30s-t9) | USB-CDC only | 1 W-class SX1262, OLED, joystick and battery voltage. |
 | Heltec T114, RAK4631 USB, RAK3401 and XIAO nRF52840 Wio-SX1262 | No IP transport | USB; UART only where the board declares it. |
 | RAK4631 WisMesh Ethernet | Ethernet | W5100S, no mDNS; USB fallback and Bluetooth DFU update path. |
 
@@ -103,8 +106,13 @@ separate credential and starts empty on fresh firmware. Set the HTTP password
 and TCP token before using a shared LAN. The firmware admits only the source
 ranges defined in its LAN filter; framing and authentication do not provide TLS.
 
-The multi-radio Home page shows status. Stats holds per-radio detail, and
-Settings holds network/security and optional-radio selection. See the
+The WebUI opens in dark mode. Select the sun or moon next to **openHop Modem**
+for light or dark mode. The browser saves the choice for that address, not on
+the modem. If browser storage is blocked, the switch still works on the current
+page. The WebUI asks Dark Reader to leave both themes unchanged.
+
+Dashboard shows status, Stats shows per-radio details, and Settings holds
+security and optional-radio selection. Use Network for network settings. See the
 [HTTP API](API.md) and [networking reference](docs/networking.md) for admission,
 DHCP routes, Wi-Fi recovery and authentication behavior.
 
@@ -157,6 +165,28 @@ radio. Hosts should probe capabilities instead of inferring them from versions.
 `firmware/include/protocol.h` defines constants and packed structures. LoRa TX
 payloads are limited to 255 bytes; RX frames also carry six metadata bytes.
 Local TX completion is not acknowledgment from a distant peer.
+
+### GDFU over USB and TCP
+
+All current SX1262 modem profiles include temporary [GFSK packet sessions](docs/protocol.md#gfsk-packet-sessions)
+for a compatible controller to discover and update **another device**. LoRa
+remains the default. This does not replace the modem's own OTA or USB updater.
+
+- USB selects the primary radio, including on serial-only modems. On network
+  models, use the radio's configured TCP port (Duo defaults: RF1 `5055`, RF2
+  `5056`). RF2 must be fitted and enabled. Do not open a second client on a
+  Repeater-owned port.
+- Probe the selected endpoint with `GET_RF_CAPS`, not a board name or version.
+  Discovery is RX-only. TX needs a host-configured radio and an explicit duplex
+  grant. TCP transfers also require a configured token and authentication.
+- The host selects 433 MHz (433.175 MHz), 868 MHz (864.100 MHz) or 915 MHz
+  (915.000 MHz). **Only 915 MHz has been tested over the air.** A host that
+  only requests 915 MHz will still use 915 MHz. Verify the fitted module, antenna,
+  region, power limits and target bootloader. Firmware support does not prove
+  on-air operation on every board or band.
+
+Network builds report active mode and frequency separately from saved LoRa
+settings in the [radio API](API.md#get-apiradios).
 
 <a id="project-layout"></a>
 <a id="firmware-asset-builds"></a>

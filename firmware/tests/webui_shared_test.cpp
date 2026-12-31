@@ -62,6 +62,141 @@ Model makeEspModel() {
     return model;
 }
 
+void testTextOnlyHeader() {
+    const auto m = makeEspModel();
+    const auto check = [](const std::string& page) {
+        assertNotContains(page, "<img");
+        assertNotContains(page, "data:image/");
+        assertContains(page, ">openHop Modem</strong>");
+        const auto lock = page.find("<meta name='darkreader-lock'>");
+        const auto init = page.find("localStorage.ohTheme");
+        assert(lock < init && init < page.find("<style>") && init < page.find("</head>"));
+        assert(lock == page.rfind("<meta name='darkreader-lock'>"));
+        assertContains(page, "color-scheme:dark");
+        assertContains(page, "color-scheme:light");
+        assertContains(page, "<button id='theme' type='button' hidden>");
+        assert(page.find("id='theme'") < page.find("<form"));
+        assert(page.find("id='theme'") == page.rfind("id='theme'"));
+        assertNotContains(page, "prefers-color-scheme");
+    };
+    check(renderSetupPage({}));
+    for (auto render : {renderRootPage, renderSettingsPage, renderNetworkPage,
+                        renderStatsPage, renderOtaPage}) check(render(m));
+}
+
+void testSidebarActions() {
+    Model m = makeEspModel();
+    m.board = "Test <1>&";
+    for (auto render : {renderRootPage, renderSettingsPage, renderNetworkPage,
+                        renderStatsPage, renderOtaPage}) {
+        const auto html = render(m);
+        const auto aside = html.substr(html.find("<aside>"), html.find("</aside>") - html.find("<aside>"));
+        assertContains(aside, "Restart modem</button>");
+        assertContains(aside, "href='https://github.com/openhop-dev/openhop_modem' target='_blank' rel='noopener noreferrer'");
+        assert(aside.find("Restart modem") < aside.find("GitHub"));
+        assert(aside.find("GitHub") < aside.find("<footer>"));
+        assertNotContains(aside, "<form");
+        assertContains(html, "<dialog id='restart-confirm'");
+        assertContains(html, "Restarting Test &lt;1&gt;&amp; will disconnect clients");
+        assertContains(html, "autofocus>Cancel</button>");
+        const auto submit = html.find("<form method='POST' action='/reboot'");
+        assert(html.find("<dialog") < submit && submit < html.find("</dialog>"));
+        assert(html.find("action='/reboot'") == html.rfind("action='/reboot'"));
+    }
+    m.capabilities.writableManagement = false;
+    for (auto render : {renderRootPage, renderSettingsPage, renderNetworkPage,
+                        renderStatsPage, renderOtaPage}) {
+        const auto html = render(m);
+        assertNotContains(html, "Restart modem</button>");
+        assertNotContains(html, "action='/reboot'");
+        assertContains(html, "https://github.com/openhop-dev/openhop_modem");
+    }
+    const auto setup = renderSetupPage({});
+    assertNotContains(setup, "github.com");
+    assertNotContains(setup, "restart-confirm");
+}
+
+void testOfflineDashboard() {
+    Model m = makeEspModel();
+    m.firmware = "v1.6.0-test<&";
+    const auto dashboard = renderRootPage(m);
+    const auto stats = renderStatsPage(m);
+    const auto setup = renderSetupPage({});
+    const auto settings = renderSettingsPage(m);
+    const auto network = renderNetworkPage(m);
+    for (const auto* page : {&dashboard, &stats, &setup, &network, &settings}) {
+        assertContains(*page, "color-scheme:dark");
+        assertContains(*page, "#05070d");
+        assertContains(*page, "#0d121f");
+        assertContains(*page, "#60a5fa");
+        assertNotContains(*page, "@import");
+        assertNotContains(*page, "<script src=");
+        assertNotContains(*page, "<link rel='stylesheet'");
+    }
+    assertContains(dashboard, "v1.6.0-test&lt;&amp;");
+    assertContains(dashboard, "href='/stats'");
+    assertContains(dashboard, "<aside");
+    assertContains(dashboard, "href='/settings'");
+    assertContains(dashboard, "href='/network'");
+    assertNotContains(dashboard.substr(dashboard.find("<main>")), "<form");
+    assertContains(stats, "href='/'");
+    assertContains(stats, "<h2>Radio</h2>");
+    assertContains(stats, "<h2>Counters</h2>");
+    assertContains(stats, "<h2>Network</h2>");
+    for (const auto* page : {&dashboard, &stats, &network, &settings}) {
+        assertContains(*page, "<aside>");
+        assertContains(*page, "<summary>Menu</summary>");
+        assertContains(*page, "href='/network'");
+        assertContains(*page, "href='/settings'");
+        assertContains(*page, "href='/stats'");
+        assertContains(*page, "href='/ota'");
+        assertNotContains(*page, "/ota.js");
+        assertNotContains(*page, "action='/update'");
+        assertNotContains(*page, "gh-check");
+    }
+    assertContains(settings, "href='/settings' aria-current='page'");
+    assertContains(network, "href='/network' aria-current='page'");
+    assertContains(settings, "<h2>Maintenance</h2>");
+    assertContains(settings, "action='/reboot'");
+    assertNotContains(settings, "action='/network'");
+    assertContains(network, "action='/network'");
+    assertNotContains(network, "action='/update'");
+    assertNotContains(stats.substr(stats.find("<main>")), "<form");
+    assertContains(network, "id='save-status'");
+    assertContains(network, "[hidden]{display:none");
+    assertContains(setup, "action='/save'");
+    assertNotContains(setup, "href='/stats'");
+    assertNotContains(setup, "href='/ota'");
+    m.hostname = "lab<&";
+    const auto ota = renderOtaPage(m);
+    assertContains(ota, "href='/ota' aria-current='page'");
+    assertContains(ota, "<h1>OTA</h1>");
+    assertContains(ota, "v1.6.0-test&lt;&amp;");
+    assertContains(ota, "lab&lt;&amp;.local/update");
+    assertContains(ota, "id='gh-check'");
+    assertContains(ota, "src='/ota.js'");
+    assertContains(ota, "id='gh-manual'");
+    assertContains(ota, "action='/update'");
+    assertContains(ota, "enctype='multipart/form-data'");
+    assertNotContains(ota, "action='/network'");
+    assertNotContains(ota.substr(ota.find("<main>")), "action='/reboot'");
+    assertNotContains(ota, "http-equiv='refresh'");
+    // Only the shared theme is inline; the updater itself stays external.
+    assertNotContains(ota, "<script>");
+    assertContains(ota, "<script id='appearance'>");
+    assertContains(ota, "<script id='theme-switch'>");
+    assertNotContains(ota.substr(ota.find("<main>")), "localStorage");
+    // Count the shared restart dialog in the allocation budget. No second page-sized buffer.
+    assert(ota.size() <= 11264 && settings.size() < 11264);
+    assert(ota.capacity() <= 11520 && settings.capacity() <= 12288);
+    assert(dashboard.capacity() <= 10752 && network.size() <= 14336);
+    assert(network.capacity() <= 14848);
+    assert(stats.capacity() <= 13312);
+    m.capabilities.updateAvailable = false;
+    assert(renderOtaPage(m).empty());
+    assertNotContains(renderRootPage(m), "href='/ota'");
+}
+
 void testEscapingHelpers() {
     assert(htmlEscape("<&>\"'") == "&lt;&amp;&gt;&quot;&#39;");
     assert(jsonEscape("\"\\\n\r\t\b\f\x01") == "\\\"\\\\\\n\\r\\t\\b\\f\\u0001");
@@ -107,13 +242,14 @@ void testEspRootPreservesCurrentControls() {
     model.capabilities.gps = true;
     model.gps.available = true;
 
-    const std::string html = renderRootPage(model);
-    assertContains(html, "firmware.bin");
-    assertContains(html, "action='/update'");
-    assertContains(html, "Wi-Fi Setup Mode");
-    assertContains(html, "wifi_ant_ext");
+    const std::string html = renderSettingsPage(model);
+    assertNotContains(html, "firmware.bin");
+    assertContains(renderOtaPage(model), "firmware.bin");
+    assertContains(renderOtaPage(model), "action='/update'");
+    assertContains(renderNetworkPage(model), "Wi-Fi Setup Mode");
+    assertContains(renderNetworkPage(model), "wifi_ant_ext");
     assertContains(html, "<summary>GPS</summary>");
-    assertContains(html, "heltec-test.local");
+    assertContains(renderRootPage(model), "heltec-test.local");
     assertNotContains(html, "Ethernet OTA unavailable");
 }
 
@@ -146,33 +282,45 @@ void testEthernetRootHasOnlyEthernetControlsAndHonestOtaStatus() {
     model.battery.available = true;
     model.battery.voltageValid = false;
 
-    const std::string html = renderRootPage(model);
+    const std::string html = renderSettingsPage(model);
+    const auto root = renderRootPage(model);
+    const auto network = renderNetworkPage(model);
+    assert(root.capacity() <= 11776);
+    assert(root.size() <= 16384 && network.size() <= 16384);
+    // The W5100S server rejects any single response over 16 KiB.
+    assert(html.size() <= 16384);
+    assert(renderStatsPage(model).size() <= 16384);
+    assert(renderOtaPage(model).empty());
+    for (const auto* view : {&html, &root, &network}) {
+        assertNotContains(*view, "href='/ota'");
+        assertNotContains(*view, "/ota.js");
+    }
     assertContains(html, "Ethernet OTA unavailable");
     assertContains(html, model.updateUnavailableReason);
-    assertContains(html, "DHCP mode");
-    assertContains(html, "10.0.0.20");
-    assertContains(html, "255.255.255.0");
-    assertContains(html, "10.0.0.1");
-    assertContains(html, "AA:BB:CC:DD:EE:FF");
-    assertContains(html, "rak-gateway");
-    assertContains(html, "connected");
-    assertContains(html, "Battery</span><span class='v'>unknown");
-    assertNotContains(html, "Wi-Fi Setup Mode");
-    assertNotContains(html, "wifi_ant_ext");
-    assertNotContains(html, "Wi-Fi signal");
-    assertNotContains(html, "rak-gateway.local");
+    assertContains(root, "DHCP mode");
+    assertContains(root, "10.0.0.20");
+    assertContains(network, "255.255.255.0");
+    assertContains(network, "10.0.0.1");
+    assertContains(root, "AA:BB:CC:DD:EE:FF");
+    assertContains(root, "rak-gateway");
+    assertContains(root, "connected");
+    assertContains(root, "Battery</span><span class='v'>unknown");
+    assertNotContains(network, "Wi-Fi Setup Mode");
+    assertNotContains(network, "wifi_ant_ext");
+    assertNotContains(root, "Wi-Fi signal");
+    assertNotContains(root, "rak-gateway.local");
     assertNotContains(html, "type='file'");
     assertNotContains(html, "<summary>GPS</summary>");
-    assertContains(html, "action='/hostname'");
-    assertContains(html, "action='/network'");
-    assertContains(html, "data-reboot-save='hostname'");
-    assertContains(html, "data-reboot-save='network'");
-    assertContains(html, "new URLSearchParams(new FormData(form))");
-    assertContains(html, "headers:{'Content-Type':'application/x-www-form-urlencoded'}");
-    assertContains(html, "location.replace(target)");
-    assertContains(html, "Settings saved. Modem is rebooting");
-    assertContains(html, "name='port'");
-    assertContains(html, "value='5055'");
+    assertContains(network, "action='/hostname'");
+    assertContains(network, "action='/network'");
+    assertContains(network, "data-reboot-save='hostname'");
+    assertContains(network, "data-reboot-save='network'");
+    assertContains(network, "new URLSearchParams(new FormData(form))");
+    assertContains(network, "headers:{'Content-Type':'application/x-www-form-urlencoded'}");
+    assertContains(network, "location.replace(target)");
+    assertContains(network, "Settings saved. Modem is rebooting");
+    assertContains(network, "name='port'");
+    assertContains(network, "value='5055'");
     assertContains(html, "action='/token'");
     assertContains(html, "action='/auth'");
     assertContains(html, "action='/reboot'");
@@ -199,7 +347,7 @@ void testCapabilitiesControlOptionalSectionsAndFields() {
     model.capabilities.heltecV43Controls = false;
 
     const std::string stats = renderStatsPage(model);
-    assertNotContains(stats, "<h3>Radio</h3>");
+    assertNotContains(stats, "<h2>Radio</h2>");
     assertNotContains(stats, "Battery</span>");
     assertNotContains(stats, "GPS fix");
 
@@ -248,21 +396,66 @@ void testOptionalBoardTemperatureRendering() {
 void testStationG3RfFrontEndPanel() {
     Model model = makeEspModel();
     model.capabilities.stationG3RfControls = true;
+    model.capabilities.stationAgcControls = true;
     model.config.stationG3PaHighPowerEnabled = true;
     model.config.stationG3LnaEnabled = false;
-    const std::string html = renderRootPage(model);
+    const std::string html = renderSettingsPage(model);
     assertContains(html, "<summary>Station G3 RF Front-End</summary>");
+    assertContains(html, "<summary>Station AGC Recovery</summary>");
+    assert(html.capacity() <= 13312);
     assertContains(html, "action='/rf-pa'");
     assertContains(html, "id='g3_pa_high' name='g3_pa_high' value='1' checked");
     assertContains(html, "id='g3_lna_on' name='g3_lna_on' value='1'><label");
 
     model.capabilities.stationG3RfControls = false;
-    assertNotContains(renderRootPage(model), "Station G3 RF Front-End");
+    assertNotContains(renderSettingsPage(model), "Station G3 RF Front-End");
+}
+
+void testSingleSlotBuffers() {
+    // A theme must not double a response allocation on a populated modem.
+    auto m = makeEspModel();
+    m.firmware = "v1.6.0-heltec_v43";
+    m.hostname = m.config.hostname = std::string(63, 'x');
+    m.network.currentIp = m.network.gateway = m.network.dns1 = m.network.dns2 = "198.100.200.221";
+    m.capabilities.wifiAntennaSelection = true;
+    assert(renderNetworkPage(m).capacity() <= 14848);
+    m.capabilities = {};
+    m.capabilities.bleDfu = m.capabilities.ethernet = m.capabilities.radio = true;
+    m.capabilities.battery = m.capabilities.gps = m.capabilities.writableManagement = true;
+    m.board = "RAK4631 WisMesh Ethernet";
+    m.firmware = "v1.6.0-rak4631_wismesh_eth";
+    m.network.interfaceName = "Ethernet";
+    m.network.hasWifiRssi = false;
+    m.network.mac = "02:00:00:00:00:01";
+    m.dfuBluetoothAddress = m.network.mac;
+    m.gps.enabled = m.gps.fixValid = true;
+    m.updateUnavailableReason = "Stock bootloader does not support Ethernet OTA. Use the USB recovery path.";
+    m.radios.resize(1);
+#if OPENHOP_GFSK_RX
+    auto& d = m.radios.front().rxDiagnostics;
+    d.mode = "GFSK";
+    d.activity = "Listening";
+    d.gfsk = d.duplex = true;
+    d.activeHz = 915000000;
+    d.gfskCrc = d.sessionRx = d.sessionTx = d.gfskDelivered = UINT32_MAX;
+    for (unsigned i = 0; i < d.crcHistory.capacity; ++i)
+        d.crcHistory.record({"crc", UINT32_MAX - i, 0, 0, 0, 66, true, false}, 3, UINT32_MAX - i, i);
+#if OPENHOP_GFSK_TX
+    d.tx.last.reason = "low_dio_done";
+    d.tx.last.sampled = d.tx.last.rearmAttempted = d.tx.last.rearmed = true;
+#endif
+#endif
+    assert(renderRootPage(m).capacity() <= 11776);
+    assert(renderSettingsPage(m).capacity() <= 13312);
+    assert(renderStatsPage(m).capacity() <= 16384);
 }
 
 }  // namespace
 
 int main() {
+    testTextOnlyHeader();
+    testSidebarActions();
+    testOfflineDashboard();
     testEscapingHelpers();
     testSetupPageEscapesUserAndScanValues();
     testJsonUsesNullForUnavailableValuesAndEscapesStrings();
@@ -272,6 +465,7 @@ int main() {
     testStatsRenderIntegralValuesWithoutFormatFragments();
     testOptionalBoardTemperatureRendering();
     testStationG3RfFrontEndPanel();
+    testSingleSlotBuffers();
     std::cout << "webui shared renderer tests passed\n";
     return 0;
 }

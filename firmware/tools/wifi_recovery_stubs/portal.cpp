@@ -14,10 +14,6 @@ uint16_t getAgcResetIntervalSec(){return 0;}
 bool setFemLnaBypassed(bool,bool){rfWrites++;return true;}
 bool setAgcResetIntervalSec(uint16_t,bool){rfWrites++;return true;}
 }
-namespace WebUiShared {
-std::string renderSetupPage(const SetupModel&){return "setup";}
-std::string htmlEscape(const std::string& s){return s;}
-}
 int main(int argc,char** argv){
  assert(argc==2);
  const std::string scenario=argv[1];
@@ -39,7 +35,13 @@ int main(int argc,char** argv){
    assert(server->response==403);
    assert(configReads==0 && saves==0 && rfWrites==0);
    assert(WiFi.scans==0 && server->argumentReads==0 && ESP.restarts==0);
-  }else assert(server->response==(std::string(path)=="/missing"?404:200));
+  }else if(std::string(path)=="/missing"){
+   assert(server->response==404);
+  }else{
+   assert(server->response==200);
+   assert(server->responseBody.find(WebUiShared::pageHead)==0);
+   assert(server->responseBody.find("darkreader-lock")!=std::string::npos);
+  }
  }
  if(allowed)assert(configReads==2 && WiFi.scans==1 && saves==1 && rfWrites==2 && ESP.restarts==1);
  ConfigPortal::end();

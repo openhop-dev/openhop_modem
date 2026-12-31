@@ -4,8 +4,10 @@ on:
   push:
     branches:
       - main
+      - dev
     paths:
       - '.github/workflows/build-firmware-assets.yml'
+      - '.github/workflows/publish-firmware-release-assets.yml'
       - 'firmware/**'
   workflow_dispatch:
     inputs:
@@ -25,8 +27,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 env:
   # Opt into the GitHub Actions Node 24 runtime now so the repo does not
@@ -35,19 +36,30 @@ env:
 
 jobs:
   select:
-    name: Select firmware variants
-    runs-on: ubuntu-latest
+    name: Check OTA signing contracts and select firmware variants
+    runs-on: ubuntu-24.04
     outputs:
       envs_json: ${{ steps.plan.outputs.envs_json }}
       has_envs: ${{ steps.plan.outputs.has_envs }}
       variant_input: ${{ steps.inputs.outputs.variant }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check signing policy with disposable keys (no production credentials)
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -B firmware/tools/test_sign_ota.py
+          /usr/bin/python3 -B firmware/tools/test_release_ota.py
+          /usr/bin/python3 -B firmware/tools/test_firmware_asset_workflow.py
+          /usr/bin/python3 -IB firmware/tools/release_ota.py --help
 
       - name: Resolve inputs
+        env:
+          VARIANT_INPUT: ${{ inputs.variant }}
         id: inputs
         shell: bash
         run: |
@@ -57,7 +69,8 @@ jobs:
           commit_artifacts='false'
 
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            variant='${{ inputs.variant }}'
+            variant="$VARIANT_INPUT"
+            [[ "$variant" =~ ^[a-z0-9_]+(,[[:blank:]]*[a-z0-9_]+)*$ ]] || exit 1
             clean='${{ inputs.clean }}'
             commit_artifacts='${{ inputs.commit_artifacts }}'
           fi
@@ -97,8 +110,14 @@ jobs:
           echo "envs_json=$envs_json" >> "$GITHUB_OUTPUT"
           echo "Selected envs: $envs_json"
 
+      - name: Verify GAT562 T9 board, display and battery contracts
+        if: contains(fromJson(steps.plan.outputs.envs_json), 'gat562_30s_t9')
+        run: |
+          python3 firmware/tools/test_gat562_t9.py
+          python3 firmware/tools/test_battery_gpio_safety.py
+
       - name: Check firmware PR token
-        if: github.ref_name == 'main' && (github.event_name == 'push' || inputs.commit_artifacts == true) && steps.plan.outputs.has_envs == 'true'
+        if: github.ref_type == 'branch' && github.ref_name == 'main' && (github.event_name == 'push' || inputs.commit_artifacts == true) && steps.plan.outputs.has_envs == 'true'
         shell: bash
         env:
           # Keep the credential out of interpolated shell source and build steps.
@@ -115,7 +134,7 @@ jobs:
   build-manual-artifacts:
     name: Build ${{ matrix.env }}
     needs: select
-    if: github.event_name == 'workflow_dispatch' && needs.select.outputs.has_envs == 'true'
+    if: github.event_name == 'workflow_dispatch' && (github.ref != 'refs/heads/main' || !inputs.commit_artifacts) && needs.select.outputs.has_envs == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -124,12 +143,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.11'
 
@@ -176,8 +195,14 @@ jobs:
             --pio "$PIO" \
             $clean_flag
 
+      - name: Verify Wio Tracker display, radio and DFU package
+        if: matrix.env == 'wio_tracker_l1_pro' || matrix.env == 'wio_tracker_l1_pro_1w'
+        run: |
+          python3 firmware/tools/test_wio_l1_display.py 'firmware/${{ matrix.env }}'
+          python3 firmware/tools/test_gfsk_radiolib.py --board '${{ matrix.env }}' --tx
+
       - name: Upload firmware assets
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: firmware-${{ matrix.env }}
           path: |
@@ -189,18 +214,20 @@ jobs:
     needs:
       - select
       - build-manual-artifacts
-    if: github.event_name == 'workflow_dispatch' && inputs.commit_artifacts == true && needs.select.outputs.has_envs == 'true'
+    permissions:
+      contents: write
+    if: github.ref_type == 'branch' && github.ref != 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.commit_artifacts == true && needs.select.outputs.has_envs == 'true'
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           ref: ${{ github.ref_name }}
 
       - name: Download generated firmware assets
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: firmware-*
           path: _firmware_artifacts
@@ -248,87 +275,118 @@ jobs:
           git commit -m 'firmware: update generated firmware assets [skip ci]'
           git push
 
-      - name: Create firmware asset update PR for protected main
-        if: github.ref_name == 'main'
-        uses: peter-evans/create-pull-request@v7
-        with:
-          token: ${{ secrets.FIRMWARE_PR_TOKEN }}
-          base: main
-          commit-message: 'firmware: update generated firmware assets [skip ci]'
-          branch: automation/update-firmware-assets
-          delete-branch: true
-          title: 'firmware: update generated firmware assets'
-          body: |
-            Automated firmware asset update generated by a manual dispatch on main.
-
-            Repository rules require changes to main to go through a pull request,
-            so the workflow opens this PR instead of pushing directly to main.
-          add-paths: |
-            firmware
-
-  build-and-commit-main:
-    name: Build and open main firmware asset PR
+  build-main:
+    name: Build production firmware without signing credentials
     needs: select
-    if: github.event_name == 'push' && github.ref_name == 'main' && needs.select.outputs.has_envs == 'true'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.commit_artifacts == true) && needs.select.outputs.has_envs == 'true'
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.11'
 
-      - name: Restore PlatformIO cache
-        uses: actions/cache@v5
+      - name: Compile selected targets into an isolated directory
+        env:
+          SELECTED_ENVS: ${{ needs.select.outputs.envs_json }}
+          CLEAN: ${{ inputs.clean }}
+        run: |
+          set -euo pipefail
+          python -m pip install platformio
+          variants=$(jq -er 'join(",")' <<< "$SELECTED_ENVS")
+          flags=()
+          if [[ "$CLEAN" == true ]]; then flags+=(--clean); fi
+          python firmware/tools/build_firmware_assets.py --variant "$variants" \
+            --output-dir "$RUNNER_TEMP/built" "${flags[@]}"
+          for target in wio_tracker_l1_pro wio_tracker_l1_pro_1w; do
+            if [[ -d "$RUNNER_TEMP/built/$target" ]]; then
+              python firmware/tools/test_wio_l1_display.py "$RUNNER_TEMP/built/$target"
+              python firmware/tools/test_gfsk_radiolib.py --board "$target" --tx
+            fi
+          done
+
+      - name: Hand off unsigned assets only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          path: |
-            ~/.platformio
-            .venv-pio
-          key: ${{ runner.os }}-platformio-main-${{ hashFiles('firmware/platformio.ini') }}
-          restore-keys: |
-            ${{ runner.os }}-platformio-main-
-            ${{ runner.os }}-platformio-
+          name: unsigned-${{ github.sha }}
+          path: ${{ runner.temp }}/built/
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
 
-      - name: Ensure PlatformIO is available
-        shell: bash
+  sign-main:
+    name: Sign and verify ESP32 OTA metadata
+    needs: [select, build-main]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.commit_artifacts == true)
+    runs-on: ubuntu-24.04
+    environment: firmware-signing
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout trusted signer at the exact build revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download this run's generated assets outside the checkout
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unsigned-${{ github.sha }}
+          path: ${{ runner.temp }}/built
+      - name: Sign the selected ESP32 apps and check all staged assets
+        env:
+          SELECTED_ENVS: ${{ needs.select.outputs.envs_json }}
+          OTA_SIGNING_PRIVATE_KEY: ${{ secrets.OTA_SIGNING_PRIVATE_KEY }}
+        run: |
+          ulimit -c 0
+          /usr/bin/python3 -IB firmware/tools/release_ota.py sign --root "$RUNNER_TEMP/built"
+      - name: Hand off verified assets only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verified-${{ github.sha }}
+          path: ${{ runner.temp }}/built/
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
+
+  firmware-pr:
+    name: Verify complete tree and open main firmware asset PR
+    needs: [select, sign-main]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: modem-generated-main-pr
+      cancel-in-progress: false
+    steps:
+      - name: Checkout main for the generated PR
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download this run's verified assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: verified-${{ github.sha }}
+          path: ${{ runner.temp }}/verified
+      - name: Reject stale builds and verify signatures without the private key
+        env:
+          SELECTED_ENVS: ${{ needs.select.outputs.envs_json }}
         run: |
           set -euo pipefail
-          if command -v pio >/dev/null 2>&1 && pio --version >/dev/null 2>&1; then
-            echo "PIO=$(command -v pio)" >> "$GITHUB_ENV"
-            exit 0
-          fi
-
-          pio_path="$GITHUB_WORKSPACE/.venv-pio/bin/pio"
-          if [ ! -x "$pio_path" ] || ! "$pio_path" --version >/dev/null 2>&1; then
-            rm -rf "$GITHUB_WORKSPACE/.venv-pio"
-            python -m venv "$GITHUB_WORKSPACE/.venv-pio"
-            "$GITHUB_WORKSPACE/.venv-pio/bin/python" -m pip install --upgrade pip
-            "$GITHUB_WORKSPACE/.venv-pio/bin/python" -m pip install platformio
-          fi
-          "$pio_path" --version
-          echo "PIO=$pio_path" >> "$GITHUB_ENV"
-
-      - name: Build selected firmware assets without artifact upload
-        shell: bash
-        run: |
-          set -euo pipefail
-          variants=$(python3 - <<'PY'
-          import json
-          print(','.join(json.loads('${{ needs.select.outputs.envs_json }}')))
-          PY
-          )
-          python3 firmware/tools/build_firmware_assets.py \
-            --variant "$variants" \
-            --pio "$PIO"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || { echo 'main advanced; rebuild from current main'; exit 1; }
+          /usr/bin/python3 -IB firmware/tools/release_ota.py stage --root "$RUNNER_TEMP/verified"
 
       - name: Create firmware asset update PR
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
         with:
           token: ${{ secrets.FIRMWARE_PR_TOKEN }}
           base: main
@@ -337,7 +395,7 @@ jobs:
           delete-branch: true
           title: 'firmware: update generated firmware assets'
           body: |
-            Automated firmware asset update generated from main push ${{ github.sha }}.
+            Automated firmware asset update with verified ESP32 OTA signatures from main commit ${{ github.sha }}.
 
             Repository rules require changes to main to go through a pull request,
             so the workflow opens this PR instead of pushing directly to main.

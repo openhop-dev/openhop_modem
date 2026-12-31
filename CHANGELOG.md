@@ -5,6 +5,70 @@ release and its matching firmware assets for installation.
 
 For earlier releases, see [GitHub Releases](https://github.com/openhop-dev/openhop_modem/releases).
 
+## [v1.6.0](https://github.com/openhop-dev/openhop_modem/releases/tag/v1.6.0) - 2026-12-29
+
+> **Ethernet-only ESP32 modems:** Before upgrading, make sure your controller
+> uses the same TCP token as the modem. The modem now enforces any saved token
+> at startup and on reconnect.
+
+### Added
+
+- **Seeed Studio Wio Tracker L1 Pro** (`wio_tracker_l1_pro`) and **L1 Pro 1W**
+  (`wio_tracker_l1_pro_1w`): separate USB-CDC modem builds with SH1106 OLED
+  status pages and joystick navigation. GPS stays in standby.
+  **Use the build for your model.** The 1W build limits SX1262 drive to
+  12 dBm before the external amplifier. The display shows requested power,
+  not measured RF output.
+- **GAT562 30S T9** (`gat562_30s_t9`): USB-CDC modem support with an OLED
+  status and radio display, joystick-controlled screen sleep and wake, and
+  battery voltage on the display and over USB.
+
+#### GDFU: update another device over the air
+
+- A compatible host can now use the modem to discover and update a nearby
+  device with a GDFU bootloader. All 27 SX1262 builds include the
+  [GDFU presets](docs/protocol.md#gfsk-packet-sessions) for 433, 868 and 915 MHz.
+  **Only 915 MHz has been tested over the air.** The 433 and 868 MHz presets
+  are hardware-untested and require a host that can select them.
+- USB uses the primary radio. TCP selects the radio by port. On EtherMesh-Duo,
+  you can leave RF1 on LoRa and run the update through RF2 (default port
+  `5056`) when fitted and enabled.
+- Discovery is receive-only. Transfers require explicit transmit permission
+  and, over TCP, token authentication. The modem restores the radio's LoRa
+  settings when the session ends, times out or loses its TCP connection.
+
+#### ESP32 OTA: update the modem itself
+
+- The new [OTA page](docs/browser-ota.md) lets your browser check GitHub for
+  the latest stable release and verify the download for your board and chip
+  revision. Nothing installs automatically.
+- Official ESP32 builds include the openHop OTA verification key. Upgrade from
+  v1.5.0 with the matching app-only `firmware.bin` or USB first.
+- **Install & restart** requires a newer release signed with a key the modem
+  trusts. Unsigned releases are download-only. After an install, the browser
+  checks that the modem booted the expected firmware.
+- **Local firmware upload** moved to **OTA** and still works offline with an
+  app-only `firmware.bin`. RAK4631 WisMesh Ethernet keeps Bluetooth DFU in
+  **Settings**.
+
+### Changed
+
+- The WebUI now has separate **Dashboard**, **Settings**, **Network** and
+  **Stats** pages. **Restart modem** in the sidebar or mobile **Menu** asks
+  for confirmation and does not save pending edits.
+- Dark mode is the default. Use the sun or moon next to **openHop Modem** to
+  switch themes. The browser remembers your choice per modem address. The
+  WebUI asks Dark Reader to leave both themes unchanged.
+- **Dashboard** shows each radio's live mode and frequency. **Stats** and
+  [`GET /api/radios`](API.md#get-apiradios) show session traffic, drops,
+  receiver recoveries, the last transmit result and the last eight GFSK CRC
+  errors. RAK4631 WisMesh Ethernet now supports this read-only endpoint too.
+
+### Fixed
+
+- If the SX1262 interrupt pin (DIO1) stays low, the modem now checks the radio
+  directly to recover pending packets and avoid false GFSK transmit timeouts.
+
 ## [v1.5.0](https://github.com/openhop-dev/openhop_modem/releases/tag/v1.5.0) - 2026-12-11
 
 ### Added
