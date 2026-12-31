@@ -5,8 +5,8 @@
   "factory": {
     "offset": 0,
     "path": "firmware.factory.bin",
-    "sha256": "564b346a6de8fa05abc6c2552d30c8e968d180ce1907b8b27d21415a558ab317",
-    "size": 1356160
+    "sha256": "bb07f844f2c992ab202f252467cfe253cb3849646b7288ad300cbfbf67d8235d",
+    "size": 1445184
   },
   "framework": {
     "arduino": "3.3.8",
@@ -63,8 +63,8 @@
         "min_revision": 0
       },
       "offset": 65536,
-      "sha256": "ae2813b5d1d868f200935b36e2bbda8150b422f8afd9ee4b054424e16e64301f",
-      "size": 1290624
+      "sha256": "e2c06a3184c14f88a58c7645457290c5ca73af98554def238fd5a2c9b6910794",
+      "size": 1379648
     },
     "partitions.bin": {
       "offset": 32768,
