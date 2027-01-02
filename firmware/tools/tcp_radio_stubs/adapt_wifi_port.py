@@ -39,4 +39,4 @@ def stage_socket_port(directory, copy_wifi_stubs=True):
     (directory / 'WiFi.h').write_text(socket_source(original))
     lwip = directory / 'lwip'
     lwip.mkdir(exist_ok=True)
-    (lwip / 'sockets.h').write_text('#pragma once\n#include "' + str(PORT) + '"\n#define send radioSocketSend\n')
+    (lwip / 'sockets.h').write_text('#pragma once\n#include "' + str(PORT) + '"\n#define send radioSocketSend\n#define setsockopt radioSocketSetSockOpt\n')

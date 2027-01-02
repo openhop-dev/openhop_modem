@@ -248,7 +248,7 @@ static void queuePressure(const std::string& mode) {
     first->capacity = 0;
     const std::vector<uint8_t> payload(261, 0x78);
     const auto packet = frame(CMD_RX_PACKET, payload.data(), payload.size());
-    REQUIRE(packet.size() == MAX_FRAME_SIZE && TCPServer::OUTPUT_QUEUE_FRAMES == 4);
+    REQUIRE(packet.size() == MAX_FRAME_SIZE && TCPServer::OUTPUT_QUEUE_FRAMES == 16);
     for (size_t i = 0; i < TCPServer::OUTPUT_QUEUE_FRAMES; ++i) {
         REQUIRE(TCPServer::canQueueResponse(old));
         TCPServer::writeRadioEvent(0, packet.data(), packet.size());
@@ -258,13 +258,13 @@ static void queuePressure(const std::string& mode) {
     put(first, frame(CMD_PING)); peerProgress(second);
     REQUIRE(first->reads == beforeReads && first->output.empty());
     if (mode == "queue_drain") {
-        first->capacity = std::numeric_limits<size_t>::max(); pump(12);
+        first->capacity = std::numeric_limits<size_t>::max(); pump(int(TCPServer::OUTPUT_QUEUE_FRAMES) + 8);
         auto expected = packet;
         for (size_t i = 1; i < TCPServer::OUTPUT_QUEUE_FRAMES; ++i)
             expected.insert(expected.end(), packet.begin(), packet.end());
         const auto pong = frame(CMD_PONG); expected.insert(expected.end(), pong.begin(), pong.end());
         REQUIRE(first->output == expected && first->open && TCPServer::canQueueResponse(old));
-        REQUIRE(countFrames(first->output, CMD_RX_PACKET) == 4 && countFrames(first->output, CMD_PONG) == 1);
+        REQUIRE(countFrames(first->output, CMD_RX_PACKET) == TCPServer::OUTPUT_QUEUE_FRAMES && countFrames(first->output, CMD_PONG) == 1);
     } else {
         if (mode == "queue_overflow_reply") TCPServer::writeTo(old, packet.data(), packet.size());
         else if (mode == "queue_overflow_event") TCPServer::writeRadioEvent(0, packet.data(), packet.size());
@@ -315,7 +315,7 @@ static void pendingCompletion(bool reconnect) {
         REQUIRE(!TCPServer::isRouteCurrent(old) && first->output.empty());
         replacement->output.clear(); pump(); REQUIRE(replacement->output.empty());
     } else {
-        first->capacity = std::numeric_limits<size_t>::max(); pump(20);
+        first->capacity = std::numeric_limits<size_t>::max(); pump(int(TCPServer::OUTPUT_QUEUE_FRAMES) + 12);
         REQUIRE(first->open && first->input.empty());
         REQUIRE(countFrames(first->output, CMD_RX_PACKET) == TCPServer::OUTPUT_QUEUE_FRAMES);
         REQUIRE(countFrames(first->output, CMD_TX_DONE) == 1);
@@ -326,7 +326,10 @@ static void pendingCompletion(bool reconnect) {
             commands.push_back(first->output[pos + 1]);
             pos += 6 + (first->output[pos + 2] | (first->output[pos + 3] << 8));
         }
-        REQUIRE(commands == (std::vector<uint8_t>{CMD_RX_PACKET,CMD_RX_PACKET,CMD_RX_PACKET,CMD_RX_PACKET,CMD_TX_DONE,CMD_CONFIG_RESP}));
+        std::vector<uint8_t> expectedCommands(TCPServer::OUTPUT_QUEUE_FRAMES, CMD_RX_PACKET);
+        expectedCommands.push_back(CMD_TX_DONE);
+        expectedCommands.push_back(CMD_CONFIG_RESP);
+        REQUIRE(commands == expectedCommands);
     }
     TCPServer::end();
 }
@@ -334,12 +337,13 @@ static void preauthErrorPressure() {
     auto sockets = prepare(false); auto first = sockets.first, second = sockets.second;
     first->capacity = 0;
     auto bad = frame(CMD_AUTH); bad.back() ^= 1;
-    for (size_t i = 0; i < 12; ++i) put(first, bad);
-    for (size_t i = 0; i < 8; ++i) peerProgress(second);
+    const size_t totalBad = TCPServer::OUTPUT_QUEUE_FRAMES + 8;
+    for (size_t i = 0; i < totalBad; ++i) put(first, bad);
+    for (size_t i = 0; i < TCPServer::OUTPUT_QUEUE_FRAMES + 4; ++i) peerProgress(second);
     REQUIRE(first->open && !TCPServer::isClientReady(0));
     REQUIRE(first->reads == TCPServer::OUTPUT_QUEUE_FRAMES * bad.size());
-    first->capacity = std::numeric_limits<size_t>::max(); pump(32);
-    REQUIRE(first->input.empty() && countFrames(first->output, CMD_ERROR) == 12);
+    first->capacity = std::numeric_limits<size_t>::max(); pump(int(totalBad) + 16);
+    REQUIRE(first->input.empty() && countFrames(first->output, CMD_ERROR) == totalBad);
     REQUIRE(!TCPServer::isClientReady(0) && first->open);
     TCPServer::end();
 }
