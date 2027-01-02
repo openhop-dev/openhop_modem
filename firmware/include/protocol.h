@@ -46,6 +46,8 @@
 #define CMD_AUTH            0x50    // Authenticate TCP client (payload = token bytes)
 #define CMD_WIFI_RESET      0x60    // Wipe Wi-Fi config from NVS and reboot into AP mode
 #define CMD_GET_WIFI        0x61    // v0.5 — Query Wi-Fi/OTA status (mode, IP, SSID, hostname)
+#define CMD_SET_WIFI_ENABLED 0x63   // 1B: 0 = disable Wi-Fi (WIFI_OFF), 1 = enable Wi-Fi (retains saved config + reboots)
+#define CMD_GET_WIFI_ENABLED 0x64   // Query persisted Wi-Fi radio enable state
 #define CMD_GET_VERSION     0x70    // v0.5.3 — Query firmware version string
 #define CMD_GET_DEBUG       0x72    // v0.5.11 — Query last reset reason + heap + uptime (debug)
 #define CMD_ENTER_BOOTLOADER 0x74   // v0.7 — drop into Adafruit nRF52 DFU mode
@@ -74,6 +76,7 @@
 #define CMD_CAD_PARAMS_RESP 0x35    // v0.5.4 — CAD thresholds ack (echoes applied values)
 #define CMD_AUTH_OK         0x51    // Auth accepted
 #define CMD_WIFI_STATUS     0x62    // v0.5 — Wi-Fi/OTA status response
+#define CMD_WIFI_ENABLED_RESP 0x65  // 1B: 0 = disabled (WIFI_OFF), 1 = enabled
 #define CMD_VERSION_RESP    0x71    // v0.5.3 — Firmware version (ASCII, no NUL)
 #define CMD_DEBUG_RESP      0x73    // v0.5.11 — Debug snapshot:
                                     //   reset_reason(1B) | uptime_ms(4B LE)

@@ -37,9 +37,17 @@ struct WifiStub {
  void setScanMethod(wifi_scan_method_t method){scanMethod=method;scanSettings++;}
  void setSortMethod(wifi_sort_method_t method){sortMethod=method;sortSettings++;}
  bool mode(int m){if(failMode)return false; if((modeValue&1)&&!(m&1)){stationStops++;statusValue=WL_DISCONNECTED;}modeValue=m;return true;}
- bool setHostname(const char*){return true;}
- bool config(IPAddress,IPAddress,IPAddress,IPAddress,IPAddress){configs++;return !failConfig;}
- int begin(const char*,const char*){attempts.push_back({scanMethod,sortMethod,scanSettings,sortSettings});begins++;statusValue=WL_DISCONNECTED;return failBegin?WL_CONNECT_FAILED:WL_IDLE_STATUS;}
+ String lastHostname,lastSsid,lastPassword;
+ IPAddress lastStaticIp,lastGateway,lastSubnet,lastDns1,lastDns2;
+ bool setHostname(const char* h){lastHostname=h?h:"";return true;}
+ bool config(IPAddress ipCfg,IPAddress gwCfg,IPAddress snCfg,IPAddress d1,IPAddress d2){
+  lastStaticIp=ipCfg;lastGateway=gwCfg;lastSubnet=snCfg;lastDns1=d1;lastDns2=d2;
+  configs++;return !failConfig;
+ }
+ int begin(const char* s,const char* p){
+  lastSsid=s?s:"";lastPassword=p?p:"";
+  attempts.push_back({scanMethod,sortMethod,scanSettings,sortSettings});begins++;statusValue=WL_DISCONNECTED;return failBegin?WL_CONNECT_FAILED:WL_IDLE_STATUS;
+ }
  bool disconnect(bool=false,bool erase=false){if(erase)abort();disconnects++;statusValue=WL_DISCONNECTED;return !failDisconnect;}
  bool reconnect(){begins++;return !failBegin;}
  int status(){return statusValue;}

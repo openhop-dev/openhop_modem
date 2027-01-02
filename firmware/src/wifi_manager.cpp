@@ -89,6 +89,7 @@ static void loadConfig() {
         cfg.wifiExternalAntenna = false;
         cfg.gpsEnabled = false;
         cfg.wifiPowerSave = true;
+        cfg.wifiEnabled = true;
         effectiveHostname = "";
         return;
     }
@@ -106,6 +107,7 @@ static void loadConfig() {
     cfg.wifiExternalAntenna = p.getBool("ant_ext", false);
     cfg.gpsEnabled  = p.getBool("gps_en", false);
     cfg.wifiPowerSave = p.getBool("wifi_ps", true);
+    cfg.wifiEnabled = p.getBool("wifi_en", true);
     p.end();
 }
 
@@ -203,6 +205,7 @@ void saveConfig(const Config& newCfg) {
     }
     p.putBool("gps_en", newCfg.gpsEnabled);
     p.putBool("wifi_ps", newCfg.wifiPowerSave);
+    p.putBool("wifi_en", newCfg.wifiEnabled);
     p.end();
     cfg = newCfg;
     cfg.hostname = sanitizeHostname(cfg.hostname);
@@ -306,6 +309,20 @@ void begin() {
     cfg.hostname = sanitizeHostname(cfg.hostname);
     refreshEffectiveHostname();
     applyWifiAntennaSwitch();
+
+    if (!cfg.wifiEnabled) {
+        WiFi.persistent(false);
+        WiFi.disconnect(true, false);
+        WiFi.softAPdisconnect(true);
+        WiFi.mode(WIFI_OFF);
+        apActive = false;
+        everConnected = false;
+        fallbackWanted = false;
+        ipStr = "---";
+        currentMode = Mode::OFFLINE;
+        Serial.println("[WiFi] disabled by config (WIFI_OFF; saved Wi-Fi config retained)");
+        return;
+    }
 
     Serial.printf("[Boot] WifiManager: saved ssid='%s' host='%s' %s\n",
                   cfg.ssid.c_str(),

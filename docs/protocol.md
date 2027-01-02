@@ -348,6 +348,8 @@ and keep asynchronous RX/log events separate from command replies.
 | 0x50 | AUTH | token bytes (TCP only) |
 | 0x60 | WIFI_RESET | — |
 | 0x61 | GET_WIFI | — |
+| 0x63 | SET_WIFI_ENABLED | 1 B: `0` = disable Wi-Fi (`WIFI_OFF`), `1` = enable Wi-Fi (retains saved config + reboots) |
+| 0x64 | GET_WIFI_ENABLED | — |
 | 0x70 | GET_VERSION | — |
 | 0x72 | GET_DEBUG | — (reset reason / heap / max-loop time) |
 | 0x74 | ENTER_BOOTLOADER | — (v0.7; nRF52 → Adafruit DFU) |
@@ -397,6 +399,7 @@ verified bootloader design.
 | 0x4B | SET_AUTO_CAD_RESP | 1 B status: 0=ok |
 | 0x51 | AUTH_OK | — |
 | 0x62 | WIFI_STATUS | mode + ip + port + ssid + hostname |
+| 0x65 | WIFI_ENABLED_RESP | 1 B: `0` = disabled (`WIFI_OFF`), `1` = enabled |
 | 0x71 | VERSION_RESP | ASCII version string |
 | 0x73 | DEBUG_RESP | reset(1) + uptime_ms(4) + heap(4) + min_heap(4) + max_loop_us(4) |
 | 0x80 | LOG_MSG | async log line (v0.7; level + utf-8) |

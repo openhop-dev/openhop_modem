@@ -28,6 +28,31 @@ int main(int argc,char** argv){
  if(argc!=2)return 2;
  std::string t=argv[1];
  if(t=="no_config_ap")savedNetwork=false;
+ if(t=="wifi_disabled_stays_off"){savedNetwork=true;prefBools["wifi_en"]=false;}
+ if(t=="wifi_disabled_no_ssid_stays_off"){savedNetwork=false;prefBools["wifi_en"]=false;}
+ if(t=="wifi_config_retained_across_disable_reenable"){
+  WifiManager::Config full{};
+  full.ssid="MeshRelay-2G";
+  full.password="super-secret-psk";
+  full.hostname="Elsje-V3";
+  full.useStaticIP=true;
+  full.staticIP=IPAddress(192,168,50,42);
+  full.gateway=IPAddress(192,168,50,1);
+  full.subnet=IPAddress(255,255,255,0);
+  full.dns1=IPAddress(1,1,1,1);
+  full.dns2=IPAddress(8,8,8,8);
+  full.tcpToken="mesh-token-99";
+  full.tcpPort=5155;
+  full.gpsEnabled=true;
+  full.wifiPowerSave=false;
+  full.wifiEnabled=false;
+  WifiManager::saveConfig(full);
+ }
+ if(t=="factory_reset_reenables_wifi"){
+  allowPreferencesClear=true;
+  prefStrings["ssid"]="MeshRelay-2G";
+  prefBools["wifi_en"]=false;
+ }
  if(t=="backoff_wrap")clockMs=0xfffff000;
  if(t=="ap_start_failure"){savedNetwork=false;WiFi.failAP=true;}
  if(t=="scan_policy_failed_begin")WiFi.failBegin=true;
@@ -64,6 +89,47 @@ int main(int argc,char** argv){
  else if(t=="nonblocking_boot"){CHECK(clockMs==start);CHECK(WiFi.begins==1);CHECK(WiFi.sleep);CHECK(!WiFi.autoReconnect);}
  else if(t=="ap_start_failure"){CHECK(!ConfigPortal::isActive());WiFi.failAP=false;tick(5000);CHECK(ConfigPortal::isActive());CHECK(WiFi.begins==0);}
  else if(t=="no_config_ap"){for(int i=0;i<50;i++)tick(30000);CHECK(WiFi.begins==0);CHECK(WiFi.attempts.empty());CHECK(WiFi.scanSettings==0 && WiFi.sortSettings==0);CHECK(ConfigPortal::isActive());}
+ else if(t=="wifi_disabled_stays_off" || t=="wifi_disabled_no_ssid_stays_off"){
+  for(int i=0;i<50;i++)tick(30000);
+  CHECK(WiFi.getMode()==WIFI_OFF);
+  CHECK(WiFi.begins==0);
+  CHECK(!WiFi.ap);
+  CHECK(!ConfigPortal::isActive());
+  CHECK(WifiManager::getMode()==WifiManager::Mode::OFFLINE);
+  CHECK(std::string(WifiManager::getIPString())=="---");
+ }
+ else if(t=="wifi_config_retained_across_disable_reenable"){
+  for(int i=0;i<10;i++)tick(30000);
+  CHECK(WiFi.getMode()==WIFI_OFF && WiFi.begins==0 && !WiFi.ap && !ConfigPortal::isActive());
+  const auto& offCfg=WifiManager::getConfig();
+  CHECK(!offCfg.wifiEnabled);
+  CHECK(offCfg.ssid=="MeshRelay-2G" && offCfg.password=="super-secret-psk");
+  CHECK(offCfg.hostname=="elsje-v3" && offCfg.useStaticIP);
+  CHECK(offCfg.staticIP==IPAddress(192,168,50,42) && offCfg.gateway==IPAddress(192,168,50,1));
+  CHECK(offCfg.subnet==IPAddress(255,255,255,0) && offCfg.dns1==IPAddress(1,1,1,1) && offCfg.dns2==IPAddress(8,8,8,8));
+  CHECK(offCfg.tcpToken=="mesh-token-99" && offCfg.tcpPort==5155);
+  CHECK(offCfg.gpsEnabled && !offCfg.wifiPowerSave);
+  CHECK(std::string(WifiManager::getSSID())=="MeshRelay-2G");
+  // Re-enable Wi-Fi without touching any other field and simulate reboot.
+  auto reenabled=offCfg;
+  reenabled.wifiEnabled=true;
+  WifiManager::saveConfig(reenabled);
+  WifiManager::begin();
+  CHECK(WiFi.begins==1 && WiFi.configs==1);
+  CHECK(WiFi.lastSsid=="MeshRelay-2G" && WiFi.lastPassword=="super-secret-psk");
+  CHECK(WiFi.lastHostname=="elsje-v3" && !WiFi.sleep);
+  CHECK(WiFi.lastStaticIp==IPAddress(192,168,50,42) && WiFi.lastGateway==IPAddress(192,168,50,1));
+  connected();
+  CHECK(WifiManager::isSTAConnected());
+ }
+ else if(t=="factory_reset_reenables_wifi"){
+  CHECK(WiFi.getMode()==WIFI_OFF && WiFi.begins==0);
+  WifiManager::factoryReset();
+  CHECK(ESP.restarts==1);
+  WifiManager::begin();
+  CHECK(WifiManager::getConfig().wifiEnabled);
+  CHECK(WifiManager::getMode()==WifiManager::Mode::AP_CONFIG && ConfigPortal::isActive() && WiFi.ap);
+ }
  else if(t=="startup_fallback_retry" || t=="backoff_wrap"){
  tick(30000);CHECK(ConfigPortal::isActive());int b=WiFi.begins;tick(4999);CHECK(WiFi.begins==b);tick(1);CHECK(WiFi.begins>b);CHECK(ConfigPortal::isActive());}
  else if(t=="ap_stop_failure"){tick(30000);WiFi.failAPStop=true;connected();int calls=WiFi.apStops;CHECK(ConfigPortal::isActive());for(int i=0;i<100;i++){tick(1);}CHECK(WiFi.apStops==calls);WiFi.failAPStop=false;tick(5000);CHECK(!ConfigPortal::isActive());CHECK(WifiManager::isSTAConnected());}

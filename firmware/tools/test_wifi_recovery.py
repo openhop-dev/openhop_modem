@@ -158,6 +158,8 @@ int main(int argc,char** argv){
 for name in ['scan_policy_initial', 'scan_policy_startup_retry', 'scan_policy_runtime_reconnect',
              'scan_policy_station_restart', 'scan_policy_failed_begin', 'scan_policy_connected_idle',
              'nonblocking_boot', 'startup_fallback_retry', 'no_config_ap',
+             'wifi_disabled_stays_off', 'wifi_disabled_no_ssid_stays_off',
+             'wifi_config_retained_across_disable_reenable', 'factory_reset_reenables_wifi',
              'outage_retry', 'auth_failure', 'lost_ip', 'ip_refresh',
              'short_outage', 'backoff_wrap', 'persistent_restart',
              'api_failures', 'portal_teardown', 'tcp_cleanup', 'ethernet_preserved', 'ap_start_failure', 'lost_ip_stale_status', 'socket_address_loss', 'ap_stop_failure', 'retry_cap', 'renewal_preserved', 'new_client_auth', 'static_policy']:

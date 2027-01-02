@@ -119,6 +119,11 @@ int main(int argc, char** argv) {
     SetupModel setup;
     setup.tcpPort=5055; setup.tcpPortReadOnly=true;
     assert(renderSetupPage(setup).find("value='5055' readonly")!=std::string::npos);
+    if (argc>1) {
+        Model wifiModel=m;
+        wifiModel.capabilities.wifi=true;
+        std::ofstream(argv[1]) << networkPage << '\n' << renderNetworkPage(wifiModel);
+    }
     const auto json=renderRadiosJson(m);
     assert(json.find("secret-test-fixture")==std::string::npos);
     const auto aggregate=renderStatsJson(m);

@@ -320,6 +320,7 @@ static WebUiShared::Model buildWebUiModel() {
     model.config.tcpToken = cfg.tcpToken.c_str();
     model.config.wifiExternalAntenna = cfg.wifiExternalAntenna;
     model.config.wifiPowerSave = cfg.wifiPowerSave;
+    model.config.wifiEnabled = cfg.wifiEnabled;
     model.config.gpsEnabled = cfg.gpsEnabled;
     model.config.heltecV43ExternalLnaEnabled = RFFrontEnd::isExternalLnaEnabled();
     model.config.heltecV43FemLnaBypassed = RFFrontEnd::isFemLnaBypassed();
@@ -655,6 +656,10 @@ static String buildNetworkJson(const WifiManager::Config& cfg,
         body += '}';
     }
     body += ']';
+    if (BOARD.has_wifi) {
+        body += F(",\"wifi_enabled\":");
+        body += boolJson(cfg.wifiEnabled);
+    }
     if (net.has_wifi_rssi) {
         body += F(",\"wifi_rssi_dbm\":");
         body += String(net.wifi_rssi_dbm);
@@ -708,6 +713,8 @@ static String buildConfigJson(const WifiManager::Config& cfg) {
     if (BOARD.has_wifi) {
         body += F(",\"wifi_power_save\":");
         body += boolJson(cfg.wifiPowerSave);
+        body += F(",\"wifi_enabled\":");
+        body += boolJson(cfg.wifiEnabled);
     }
     if (RFFrontEnd::hasHeltecV43LnaControl()) {
         body += F(",\"heltec_v43_external_lna_enabled\":");
@@ -826,7 +833,7 @@ static bool knownConfigFields(JsonObjectConst obj) {
         const char* key = field.key().c_str();
         if (strcmp(key, "hostname") && strcmp(key, "tcp_token") && strcmp(key, "tcp_port") &&
             strcmp(key, "use_static_ip") && strcmp(key, "wifi_external_antenna") &&
-            strcmp(key, "wifi_power_save") && strcmp(key, "gps_enabled") &&
+            strcmp(key, "wifi_power_save") && strcmp(key, "wifi_enabled") && strcmp(key, "gps_enabled") &&
             strcmp(key, "pa_high_power_enabled") && strcmp(key, "station_g3_external_lna_enabled") &&
             strcmp(key, "heltec_v43_external_lna_enabled") && strcmp(key, "agc_reset_interval_sec") &&
             strcmp(key, "network")) return false;
@@ -926,6 +933,20 @@ static bool applyConfigPatch(JsonVariantConst root,
             return false;
         }
         cfg.wifiPowerSave = psVal.as<bool>();
+    }
+
+    JsonVariantConst wifiEnVal = obj["wifi_enabled"];
+    if (!wifiEnVal.isNull()) {
+        rebootRequired = true;
+        if (!BOARD.has_wifi) {
+            error = "wifi_enabled is not supported on this board.";
+            return false;
+        }
+        if (!wifiEnVal.is<bool>()) {
+            error = "wifi_enabled must be true or false.";
+            return false;
+        }
+        cfg.wifiEnabled = wifiEnVal.as<bool>();
     }
 
     JsonVariantConst gpsVal = obj["gps_enabled"];
@@ -1123,6 +1144,14 @@ static void attemptMarkValid() {
         Serial.printf("[OTA] running app state=%d (no rollback needed)\n", (int)state);
     }
     markedValid = true;
+}
+
+static bool otaPendingVerify() {
+    if (markedValid) return false;
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    esp_ota_img_states_t state;
+    return running && esp_ota_get_state_partition(running, &state) == ESP_OK &&
+           state == ESP_OTA_IMG_PENDING_VERIFY;
 }
 
 // ─── HTTP auth + handlers ───────────────────────────────────
@@ -1662,6 +1691,11 @@ static void handleApiConfigPost() {
         return;
     }
 
+    if (!cfg.wifiEnabled && WifiManager::getConfig().wifiEnabled && otaPendingVerify()) {
+        sendJsonError(409, "Firmware update verification is still in progress. Wait up to 2 minutes after an OTA update before disabling Wi-Fi.");
+        return;
+    }
+
     if (rfPatch.hasPaHighPower || rfPatch.hasStationG3Lna) {
         bool paHighPower = rfPatch.hasPaHighPower
                                ? rfPatch.paHighPowerEnabled
@@ -1718,6 +1752,65 @@ static void handleWifiReset() {
                    F("Saved modem configuration is being cleared. The modem will reboot into the openHop-Modem setup AP."));
     delay(500);
     WifiManager::factoryReset();   // does not return
+}
+
+static void handleWifiSave() {
+    if (!checkAuth()) return;
+    if (!BOARD.has_wifi) {
+        httpServer->send(400, "text/plain", "Wi-Fi is not supported on this board.\n");
+        return;
+    }
+
+    bool marker = false;
+    bool seenToggle = false;
+    bool requested = false;
+    for (int i = 0; i < httpServer->args(); ++i) {
+        const String name = httpServer->argName(i);
+        const String value = httpServer->arg(i);
+        if (name == "wifi_form" && value == "1" && !marker) {
+            marker = true;
+            continue;
+        }
+        if (name == "wifi_enabled" && !seenToggle && (value == "0" || value == "1")) {
+            seenToggle = true;
+            requested = (value == "1");
+            continue;
+        }
+        httpServer->send(400, "text/plain", "Invalid Wi-Fi radio form field.\n");
+        return;
+    }
+    if (!marker) {
+        httpServer->send(400, "text/plain", "Wi-Fi radio form marker is required.\n");
+        return;
+    }
+    if (!requested && WifiManager::getConfig().wifiEnabled && otaPendingVerify()) {
+        httpServer->send(409, "text/plain",
+                         "Firmware update verification is still in progress. Wait up to 2 minutes after an OTA update before disabling Wi-Fi.\n");
+        return;
+    }
+
+    WifiManager::Config cfg = WifiManager::getConfig();
+    cfg.wifiEnabled = requested;
+    WifiManager::saveConfig(cfg);
+
+    Serial.printf("[OTA] Wi-Fi radio %s by %s (saved Wi-Fi config retained)\n",
+                  requested ? "enabled" : "disabled",
+                  httpServer->client().remoteIP().toString().c_str());
+
+    if (requested) {
+        sendSimplePage(F("Wi-Fi enabled"),
+                       F("Wi-Fi enabled"),
+                       F("The modem will reboot now and reconnect using the saved Wi-Fi configuration."));
+    } else {
+        String msg = F("The Wi-Fi radio will turn off (WIFI_OFF; no station connection or setup AP) after this restart. "
+                       "Saved Wi-Fi credentials and network settings were retained. "
+                       "Restore Wi-Fi over USB serial (CMD_SET_WIFI_ENABLED 0x63 with payload 0x01, or CMD_SET_WIFI 0x41)");
+        if (BOARD.ethernet.enabled) msg += F(", from the Network page over Ethernet,");
+        msg += F(" or hold the board user/PRG button for 5 seconds at boot (CMD_WIFI_RESET 0x60) to factory-reset into the setup AP.");
+        sendSimplePage(F("Wi-Fi disabled"), F("Wi-Fi disabled"), msg);
+    }
+    delay(500);
+    ESP.restart();
 }
 
 static void handleHostnameSave() {
@@ -2198,6 +2291,7 @@ void begin(const String& hn, const String& tk) {
     httpServer->on("/api/reboot", HTTP_POST, handleApiReboot);
     httpServer->on("/hostname", HTTP_POST, handleHostnameSave);
     httpServer->on("/network", HTTP_POST, handleNetworkSave);
+    httpServer->on("/wifi",    HTTP_POST, handleWifiSave);
     httpServer->on("/gps",     HTTP_POST, handleGpsSave);
     httpServer->on("/rf-lna",  HTTP_POST, handleRfLnaSave);
 #if defined(BOARD_STATION_G2) || defined(BOARD_STATION_G3)

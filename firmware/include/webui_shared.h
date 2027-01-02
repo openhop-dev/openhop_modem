@@ -66,6 +66,7 @@ struct ConfigModel {
     std::string tcpToken;
     bool wifiExternalAntenna = false;
     bool wifiPowerSave = true;
+    bool wifiEnabled = true;
     bool gpsEnabled = false;
     bool heltecV43ExternalLnaEnabled = false;
     bool heltecV43FemLnaBypassed = false;
