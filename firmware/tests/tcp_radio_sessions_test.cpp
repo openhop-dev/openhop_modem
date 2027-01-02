@@ -386,6 +386,60 @@ static void oneClientPerPort() {
     REQUIRE(TCPServer::getClientIP(2) == "192.168.1.3");
     TCPServer::end();
 }
+static void keepaliveAndInterruptedRecovery() {
+    const uint16_t ports[] = {5055, 5056};
+    REQUIRE(TCPServer::beginRadios(ports, 2, "t", onCommand));
+    clockMs = 1000;
+    // Non-LAN clients are rejected before keepalive or session admission.
+    auto rejected = connectRadio(5055, IPAddress(8, 8, 8, 8));
+    TCPServer::loop();
+    REQUIRE(!rejected->open && rejected->intSockOpts.empty());
+    auto first = connectRadio(5055, IPAddress(192, 168, 1, 2));
+    auto second = connectRadio(5056, IPAddress(192, 168, 1, 2));
+    TCPServer::loop();
+    for (const auto& sock : {first, second}) {
+        REQUIRE(sock->intSockOpts.at({SOL_SOCKET, SO_KEEPALIVE}) == 1);
+        REQUIRE(sock->intSockOpts.at({IPPROTO_TCP, TCP_KEEPIDLE}) == TCPServer::KEEPALIVE_IDLE_SEC);
+        REQUIRE(sock->intSockOpts.at({IPPROTO_TCP, TCP_KEEPINTVL}) == TCPServer::KEEPALIVE_INTERVAL_SEC);
+        REQUIRE(sock->intSockOpts.at({IPPROTO_TCP, TCP_KEEPCNT}) == TCPServer::KEEPALIVE_COUNT);
+    }
+    auth(first, 0);
+    auth(second, 1);
+    const auto route0 = requestRoute(first, 0);
+    const auto route1 = requestRoute(second, 1);
+    // An idle authenticated owner must NOT be displaced by a waiting LAN client
+    // across long quiet periods while its TCP socket remains connected.
+    auto contender0 = connectRadio(5055, IPAddress(192, 168, 1, 3));
+    append(contender0, frame(CMD_AUTH, {'t'}));
+    clockMs += 60000;
+    TCPServer::loop();
+    REQUIRE(first->open && contender0->reads == 0 && contender0->output.empty());
+    REQUIRE(TCPServer::isRouteCurrent(route0) && TCPServer::getClientIP(0) == "192.168.1.2");
+    // Simulate lwIP keepalive aborting the dead socket on radio 0: the slot is
+    // freed immediately, stale writes drop, and contender0 takes over cleanly.
+    first->open = false;
+    TCPServer::loop();
+    REQUIRE(!TCPServer::isRouteCurrent(route0) && contender0->output == frame(CMD_AUTH_OK));
+    contender0->output.clear();
+    REQUIRE(contender0->intSockOpts.at({SOL_SOCKET, SO_KEEPALIVE}) == 1);
+    const auto newRoute0 = requestRoute(contender0, 0);
+    REQUIRE(newRoute0.generation > route0.generation && TCPServer::getClientIP(0) == "192.168.1.3");
+    // Simulate an interrupted connection on radio 1 failing on send (-ECONNRESET)
+    // before connected() observes EOF: tear down radio 1 and admit contender1
+    // without disturbing radio 0.
+    auto contender1 = connectRadio(5056, IPAddress(192, 168, 1, 4));
+    append(contender1, frame(CMD_AUTH, {'t'}));
+    second->sendResults = {-ECONNRESET};
+    const auto rxEvent = frame(CMD_RX_PACKET, {0x77});
+    TCPServer::writeRadioEvent(1, rxEvent.data(), rxEvent.size());
+    REQUIRE(!second->open && !TCPServer::isRouteCurrent(route1));
+    TCPServer::loop();
+    REQUIRE(contender1->output == frame(CMD_AUTH_OK) && TCPServer::isRouteCurrent(newRoute0));
+    contender1->output.clear();
+    const auto newRoute1 = requestRoute(contender1, 1);
+    REQUIRE(newRoute1.generation > route1.generation && TCPServer::getClientIP(1) == "192.168.1.4");
+    TCPServer::end();
+}
 static void interfaceInvalidation() {
     const uint16_t ports[] = {5055,5056,5057,5058};
     const IPAddress wifi(192,168,1,20), ethernet(10,0,0,20);
@@ -518,6 +572,7 @@ int main(int argc, char** argv) {
     else if (scenario == "partial_interleaving") partialInterleaving();
     else if (scenario == "lan_admission") lanAdmission();
     else if (scenario == "one_client_per_port") oneClientPerPort();
+    else if (scenario == "keepalive_and_interrupted_recovery") keepaliveAndInterruptedRecovery();
     else if (scenario == "interface_invalidation") interfaceInvalidation();
     else if (scenario == "legacy_primary") legacyPrimary();
     else if (scenario == "stale_routes") staleRoutes();

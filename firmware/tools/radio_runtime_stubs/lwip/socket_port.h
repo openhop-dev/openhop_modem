@@ -3,13 +3,17 @@
 // native descriptors execute real POSIX send on AF_UNIX socketpairs. The real
 // TCP server/parser still own all queues, authentication and generations.
 #include <sys/socket.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <unistd.h>
 #include <cerrno>
 #include <cstdint>
+#include <cstring>
 #include <deque>
 #include <limits>
 #include <map>
 #include <memory>
+#include <utility>
 #include <vector>
 #include <algorithm>
 
@@ -24,6 +28,7 @@ struct RadioSocketPort {
     size_t sendCalls = 0, legacyWriteCalls = 0, attemptedBytes = 0;
     std::vector<size_t> attempts;
     std::vector<int> flags;
+    std::map<std::pair<int, int>, int> intSockOpts;
 };
 inline std::map<int, std::weak_ptr<RadioSocketPort>> radioSocketDescriptors;
 inline int nextRadioDescriptor = 1000000;
@@ -72,4 +77,20 @@ inline void closeRadioSocket(const std::shared_ptr<RadioSocketPort>& socket) {
         ::close(socket->nativeFd); socket->nativeFd = -1;
     }
     radioSocketDescriptors.erase(socket->modelFd);
+}
+inline int radioSocketSetSockOpt(int descriptor, int level, int optname,
+                                 const void* optval, socklen_t optlen) {
+    auto found = radioSocketDescriptors.find(descriptor);
+    auto socket = found == radioSocketDescriptors.end() ? nullptr : found->second.lock();
+    if (!socket) return ::setsockopt(descriptor, level, optname, optval, optlen);
+    if (!socket->open) { errno = EBADF; return -1; }
+    if (optval && optlen == sizeof(int)) {
+        int value = 0;
+        std::memcpy(&value, optval, sizeof(int));
+        socket->intSockOpts[{level, optname}] = value;
+    }
+    if (socket->nativeFd == descriptor && level == SOL_SOCKET) {
+        return ::setsockopt(descriptor, level, optname, optval, optlen);
+    }
+    return 0;
 }

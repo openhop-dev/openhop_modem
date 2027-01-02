@@ -60,6 +60,9 @@ class RadioSessionTests(unittest.TestCase):
     def test_one_client_per_port(self):
         self.scenario('one_client_per_port')
 
+    def test_keepalive_and_interrupted_recovery(self):
+        self.scenario('keepalive_and_interrupted_recovery')
+
     def test_interface_invalidation(self):
         self.scenario('interface_invalidation')
 

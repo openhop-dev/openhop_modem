@@ -6,6 +6,7 @@
 #include <iostream>
 #include "radio_runtime.h"
 #include "runtime_stats.h"
+#include "tcp_server.h"
 
 void setup();
 void loop();
@@ -482,7 +483,7 @@ int main(int argc, char** argv) {
     assert(b->output.empty() && chip->gfsk);
     assert(request(b, 0xa1) == frame(0xa4, {1,1,3,1,0x10,0x27,5,0}));
     b->output.clear(); b->capacity = 0;
-    for (int i = 0; i < 8; ++i) inject(beacon);
+    for (size_t i = 0; i < TCPServer::OUTPUT_QUEUE_FRAMES + 4; ++i) inject(beacon);
     assert(b->output.empty() && b->open);
     if (id) assert(request(a, CMD_PING) == frame(CMD_PONG));
     b->open = false;
@@ -491,6 +492,28 @@ int main(int argc, char** argv) {
     assert(!chip->gfsk && status(id).txReady);
     assert(request(next, 0xa1) == frame(0xa4, {1,0,0,1,0,0,9,0}));
     b = next; checkLoRa();
+    // A quiet GDFU lease (e.g. 20 s passive listen inside a 30 s borrow) must
+    // never be displaced by another LAN client while the owner remains open.
+    {
+        const Bytes longEnter{1, 3, 0x30, 0x75, 0x34, 0x12, 0x56, 0x78};
+        assert(request(b, 0xa0, longEnter) == frame(0xa4, {1, 1, 3, 1, 0x30, 0x75, 0, 0}));
+        auto contender = connectRadio(RadioLayout::port(id, 6200), IPAddress(192, 168, 1, 3));
+        const auto contenderAuth = frame(CMD_AUTH, {'s', 'e', 'c', 'r', 'e', 't'});
+        contender->input.insert(contender->input.end(), contenderAuth.begin(), contenderAuth.end());
+        clockMs += 20000;
+        pump();
+        assert(b->open && chip->gfsk && contender->reads == 0 && contender->output.empty());
+        b->output.clear();
+        inject(beacon);
+        assert(b->output == event(beacon) && contender->output.empty());
+        // Only an actual TCP disconnect releases the lease and admits contender.
+        b->open = false;
+        pump();
+        assert(!chip->gfsk && status(id).txReady && contender->output == frame(CMD_AUTH_OK));
+        assert(request(contender, 0xa1) == idle);
+        b = contender;
+        checkLoRa();
+    }
     assert(chip->txStarts == 0 && primary->txStarts == 0);
 #if OPENHOP_GFSK_TX
     const Bytes txActive=frame(0xa4,{1,1,3,3,0x10,0x27,0,0});

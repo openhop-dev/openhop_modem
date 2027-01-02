@@ -142,6 +142,26 @@ static void disconnectClient(Session& session) {
     session.parser.reset();
     session.outputHead = session.outputCount = 0;
 }
+static void enableSocketKeepalive(WiFiClient& client) {
+    const int fd = client.fd();
+    if (fd < 0) return;
+#if defined(SO_KEEPALIVE)
+    const int enable = 1;
+    (void)::setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &enable, sizeof(enable));
+#endif
+#if defined(IPPROTO_TCP) && defined(TCP_KEEPIDLE)
+    const int idle = KEEPALIVE_IDLE_SEC;
+    (void)::setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
+#endif
+#if defined(IPPROTO_TCP) && defined(TCP_KEEPINTVL)
+    const int intvl = KEEPALIVE_INTERVAL_SEC;
+    (void)::setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &intvl, sizeof(intvl));
+#endif
+#if defined(IPPROTO_TCP) && defined(TCP_KEEPCNT)
+    const int cnt = KEEPALIVE_COUNT;
+    (void)::setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &cnt, sizeof(cnt));
+#endif
+}
 static void onFrameOk(uint8_t cmd, const uint8_t* payload, uint16_t len,
                       TransportSource, void* context) {
     auto& session = *static_cast<Session*>(context);
@@ -258,6 +278,7 @@ static void serviceSession(Session& session) {
             ++session.generation;
             session.clientLocalIP = static_cast<uint32_t>(session.client.localIP());
             session.client.setNoDelay(true);
+            enableSocketKeepalive(session.client);
         }
     }
     if (session.client && session.client.connected()) {

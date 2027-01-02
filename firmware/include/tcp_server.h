@@ -17,12 +17,18 @@ namespace TCPServer {
 // invalid definitions or allocation failure before changing an existing bank.
 // Arduino's void WiFiServer::begin() retains its platform bind-failure policy.
 static constexpr size_t MAX_RADIOS = 4;
-// ESP32 output policy: fixed storage per session (four MAX_FRAME_SIZE frames),
+// ESP32 output policy: fixed storage per session (16 MAX_FRAME_SIZE frames),
 // one nonblocking send of at most MAX_FRAME_SIZE bytes per session service.
 // Writers try an empty queue immediately; otherwise they retain the complete
 // frame/suffix in order. No sleeps or retry-to-drain loops.
-static constexpr size_t OUTPUT_QUEUE_FRAMES = 4;
+static constexpr size_t OUTPUT_QUEUE_FRAMES = 16;
 static constexpr uint32_t OUTPUT_CONGESTION_TIMEOUT_MS = 2000;
+// Accepted TCP sessions configure lwIP keepalive (replacing the 2h default) so
+// half-open links from silent peer reboots or Wi-Fi/NAT drops abort and free
+// the radio slot without displacing legitimate idle or GDFU sessions.
+static constexpr int KEEPALIVE_IDLE_SEC = 15;
+static constexpr int KEEPALIVE_INTERVAL_SEC = 5;
+static constexpr int KEEPALIVE_COUNT = 3;
 bool beginRadios(const uint16_t* ports, size_t count, const String& token,
                  RadioCommandHandler handler);
 // Deferred commands must validate the complete route before mutating RF. Both

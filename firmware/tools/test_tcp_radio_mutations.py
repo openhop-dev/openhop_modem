@@ -62,6 +62,9 @@ MUTATIONS = [
     ('active_client_replaced',
      'if (!session.client || !session.client.connected()) {',
      'if (true) {', 'one_client_per_port'),
+    ('keepalive_not_configured',
+     'const int enable = 1;',
+     'const int enable = 0;', 'keepalive_and_interrupted_recovery'),
 ]
 
 
