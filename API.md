@@ -437,6 +437,11 @@ Accepted top-level fields:
 - `wifi_power_save` — Wi-Fi boards only; `false` disables Wi-Fi modem
   power-save for lower latency at higher power draw. Applies after the
   post-save reboot.
+- `wifi_enabled` — Wi-Fi boards only; `false` turns the 2.4 GHz Wi-Fi radio
+  completely off (`WIFI_OFF`; no STA and no setup AP) for USB-connected
+  deployments while retaining saved Wi-Fi credentials and network settings in
+  NVS. Applies after the post-save reboot. Rejected with HTTP `409` while a
+  newly booted OTA image is still in its 2-minute `PENDING_VERIFY` window.
 - `agc_reset_interval_sec` — Station G2, Station G3, and Heltec V4.3 only;
   integer seconds from `0` to `3600`, with `0` disabling periodic maintenance.
   The supported boards default to `0`. The setting persists across reboots.

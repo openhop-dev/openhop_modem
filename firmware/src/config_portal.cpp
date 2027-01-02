@@ -141,6 +141,7 @@ static void handleSave() {
     int port = server->arg("port").toInt();
     if (port < 1 || port > 65535) port = 5055;
     newCfg.tcpPort = (uint16_t)port;
+    newCfg.wifiEnabled = true;
 
     Serial.printf("[Portal] POST /save: ssid_sel='%s' ssid_manual='%s' -> ssid='%s' "
                   "host='%s' password_len=%u static=%d port=%u token_len=%u\n",

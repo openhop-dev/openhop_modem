@@ -189,8 +189,8 @@ void testOfflineDashboard() {
     // Count the shared restart dialog in the allocation budget. No second page-sized buffer.
     assert(ota.size() <= 11264 && settings.size() < 11264);
     assert(ota.capacity() <= 11520 && settings.capacity() <= 12288);
-    assert(dashboard.capacity() <= 10752 && network.size() <= 14336);
-    assert(network.capacity() <= 14848);
+    assert(dashboard.capacity() <= 10752 && network.size() <= 16384);
+    assert(network.capacity() <= 16384);
     assert(stats.capacity() <= 13312);
     m.capabilities.updateAvailable = false;
     assert(renderOtaPage(m).empty());
@@ -246,9 +246,29 @@ void testEspRootPreservesCurrentControls() {
     assertNotContains(html, "firmware.bin");
     assertContains(renderOtaPage(model), "firmware.bin");
     assertContains(renderOtaPage(model), "action='/update'");
-    assertContains(renderNetworkPage(model), "Wi-Fi Setup Mode");
-    assertContains(renderNetworkPage(model), "wifi_ant_ext");
-    assertContains(html, "<summary>GPS</summary>");
+    const std::string network = renderNetworkPage(model);
+    assertContains(network, "Wi-Fi Radio");
+    assertContains(network, "action='/wifi'");
+    assertContains(network, "name='wifi_form' value='1'");
+    assertContains(network, "id='wifi_enabled' name='wifi_enabled' value='1' checked");
+    assertContains(network, "<dialog id='wifi-off-confirm'");
+    assertContains(network, "CMD_SET_WIFI_ENABLED");
+    assertContains(network, "CMD_SET_WIFI");
+    assertContains(network, "5 seconds at boot");
+    assertContains(network, "Wi-Fi Setup Mode");
+    assertContains(network, "wifi_ant_ext");
+    assertContains(renderStatsPage(model), "Wi-Fi radio</span><span class='v'>Enabled");
+    assertContains(renderConfigJson(model), "\"wifi_enabled\":true");
+    assertContains(renderNetworkJson(model), "\"wifi_enabled\":true");
+    model.config.wifiEnabled = false;
+    const std::string disabledNet = renderNetworkPage(model);
+    assertContains(disabledNet, "id='wifi_enabled' name='wifi_enabled' value='1'><label");
+    assertContains(renderRootPage(model), "<dt>Wi-Fi radio</dt><dd>Disabled</dd>");
+    assertContains(renderStatsPage(model), "Wi-Fi radio</span><span class='v'>Disabled");
+    assertContains(renderConfigJson(model), "\"wifi_enabled\":false");
+    assertContains(renderNetworkJson(model), "\"wifi_enabled\":false");
+    model.config.wifiEnabled = true;
+    assertContains( html, "<summary>GPS</summary>");
     assertContains(renderRootPage(model), "heltec-test.local");
     assertNotContains(html, "Ethernet OTA unavailable");
 }
@@ -306,6 +326,9 @@ void testEthernetRootHasOnlyEthernetControlsAndHonestOtaStatus() {
     assertContains(root, "connected");
     assertContains(root, "Battery</span><span class='v'>unknown");
     assertNotContains(network, "Wi-Fi Setup Mode");
+    assertNotContains(network, "Wi-Fi Radio");
+    assertNotContains(network, "action='/wifi'");
+    assertNotContains(network, "wifi-off-confirm");
     assertNotContains(network, "wifi_ant_ext");
     assertNotContains(root, "Wi-Fi signal");
     assertNotContains(root, "rak-gateway.local");
@@ -336,6 +359,8 @@ void testEthernetRootHasOnlyEthernetControlsAndHonestOtaStatus() {
     assertNotContains(config, "do-not-export");
     assertNotContains(config, "\"tcp_token\"");
     assertContains(config, "\"tcp_token_set\":true");
+    assertNotContains(config, "wifi_enabled");
+    assertNotContains(renderNetworkJson(model), "wifi_enabled");
 }
 
 void testCapabilitiesControlOptionalSectionsAndFields() {
@@ -353,6 +378,7 @@ void testCapabilitiesControlOptionalSectionsAndFields() {
 
     const std::string config = renderConfigJson(model);
     assertNotContains(config, "wifi_external_antenna");
+    assertContains(config, "\"wifi_enabled\":true");
     assertNotContains(config, "heltec_v43_external_lna_enabled");
     assertContains(config, "\"gps_available\":false");
 }
@@ -418,7 +444,7 @@ void testSingleSlotBuffers() {
     m.hostname = m.config.hostname = std::string(63, 'x');
     m.network.currentIp = m.network.gateway = m.network.dns1 = m.network.dns2 = "198.100.200.221";
     m.capabilities.wifiAntennaSelection = true;
-    assert(renderNetworkPage(m).capacity() <= 14848);
+    assert(renderNetworkPage(m).capacity() <= 16384);
     m.capabilities = {};
     m.capabilities.bleDfu = m.capabilities.ethernet = m.capabilities.radio = true;
     m.capabilities.battery = m.capabilities.gps = m.capabilities.writableManagement = true;

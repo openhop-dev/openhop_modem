@@ -693,6 +693,7 @@ static bool parseSetWifi(const uint8_t* p, uint16_t len, WifiManager::Config& ou
     if (i != len) return false;
 
     out.useStaticIP = false;   // USB provisioning = DHCP only
+    out.wifiEnabled = true;    // USB provisioning explicitly re-enables Wi-Fi
     return true;
 }
 #endif
@@ -777,6 +778,51 @@ void processHostCommand(uint8_t cmd, const uint8_t* payload, uint16_t len,
         uint16_t n = buildWifiStatusPayload(buf, route.radio);
         sendFrame(CMD_WIFI_STATUS, buf, n, route);
         break;
+    }
+
+    case CMD_GET_WIFI_ENABLED: {
+#ifndef ARDUINO_ARCH_ESP32
+        sendError(ERR_UNSUPPORTED, route);
+        break;
+#else
+        if (!BOARD.has_wifi) {
+            sendError(ERR_UNSUPPORTED, route);
+            break;
+        }
+        if (len != 0) {
+            sendError(ERR_INVALID_WIFI, route);
+            break;
+        }
+        const uint8_t state = WifiManager::getConfig().wifiEnabled ? 1U : 0U;
+        sendFrame(CMD_WIFI_ENABLED_RESP, &state, 1, route);
+        break;
+#endif
+    }
+
+    case CMD_SET_WIFI_ENABLED: {
+#ifndef ARDUINO_ARCH_ESP32
+        sendError(ERR_UNSUPPORTED, route);
+        break;
+#else
+        if (!BOARD.has_wifi) {
+            sendError(ERR_UNSUPPORTED, route);
+            break;
+        }
+        if (len != 1 || (payload[0] != 0 && payload[0] != 1)) {
+            sendError(ERR_INVALID_WIFI, route);
+            break;
+        }
+        WifiManager::Config newCfg = WifiManager::getConfig();
+        newCfg.wifiEnabled = (payload[0] != 0);
+        WifiManager::saveConfig(newCfg);
+        const uint8_t state = newCfg.wifiEnabled ? 1U : 0U;
+        sendFrame(CMD_WIFI_ENABLED_RESP, &state, 1, route);
+
+        if (src == TransportSource::USB) Serial.flush();
+        delay(200);
+        ESP.restart();
+        break;  // unreached
+#endif
     }
 
     case CMD_SET_WIFI: {
@@ -1399,6 +1445,10 @@ void loop() {
                     stateTag = "ETHL";   // link up but no IP yet (DHCP pending / static fail)
                     ssid     = "ethernet";
                     ip       = "no-ip";
+                } else if (BOARD.has_wifi && !WifiManager::getConfig().wifiEnabled) {
+                    stateTag = "OFF";
+                    ssid     = "disabled";
+                    ip       = "---";
                 } else {
                     stateTag = "...";
                     ssid     = BOARD.has_wifi ? WifiManager::getSSID()    : "---";

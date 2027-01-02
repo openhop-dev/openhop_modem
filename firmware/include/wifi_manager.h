@@ -31,6 +31,7 @@ struct Config {
     bool      wifiExternalAntenna; // C6-only when BOARD enables antenna switch
     bool      gpsEnabled; // default off; applies to any board with GPS UART pins
     bool      wifiPowerSave; // default on; disable for lower latency at higher power draw
+    bool      wifiEnabled = true; // default true; false keeps Wi-Fi radio off (WIFI_OFF) while retaining saved config
 };
 
 // Poll PRG button at boot; if held >= 3s, wipe NVS and reboot. Call from setup().

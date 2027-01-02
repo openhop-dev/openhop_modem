@@ -177,7 +177,7 @@ constexpr char menuCss[] =
     "dialog:not([open]){display:none}"
     "dialog{width:min(390px,100% - 32px);padding:22px;border-radius:12px;background:var(--box);color:inherit;border:1px solid var(--edge)}"
     "dialog::backdrop{background:#020409bf}dialog h2{margin:0 0 10px;font-size:20px;line-height:1.3}"
-    "dialog p{margin:0}dialog form{display:flex;flex-wrap:wrap;justify-content:end;gap:10px;margin-top:22px}"
+    "dialog p{margin:0}dialog form,.dialog-actions{display:flex;flex-wrap:wrap;justify-content:end;gap:10px;margin-top:22px}"
     "dialog button{background:var(--bg);padding:0 15px}dialog button[type=submit]{background:#fcd34d;border-color:#fcd34d;color:#221703}"
     ".tools :disabled,dialog :disabled{opacity:.55;cursor:wait}"
     "@media(max-width:760px){.tools,aside footer{grid-column:1/-1;margin-top:14px}"
@@ -572,6 +572,7 @@ std::string renderRootPage(const Model& m) {
     if (m.capabilities.ethernet) {
         body += "<dt>Link</dt><dd>" + display(m.network.linkState) + "</dd><dt>MAC</dt><dd>" + display(m.network.mac) + "</dd>";
     }
+    if (m.capabilities.wifi && !m.config.wifiEnabled) body += "<dt>Wi-Fi radio</dt><dd>Disabled</dd>";
     if (m.capabilities.wifi && m.network.hasWifiRssi) body += "<dt>Wi-Fi signal</dt><dd>" + number(m.network.wifiRssiDbm) + " dBm</dd>";
     body += "</dl></section></div>";
     appendRadioEndpoints(body, m);
@@ -714,7 +715,7 @@ std::string renderSettingsPage(const Model& m) {
 std::string renderNetworkPage(const Model& m) {
     std::string body;
     // Leave room for long hostnames, full IPv4 fields and Wi-Fi controls.
-    body.reserve(m.capabilities.tcpPortConfiguration ? 15360 : (m.capabilities.wifi ? 14848 : 14336));
+    body.reserve(m.capabilities.wifi ? 16384 : (m.capabilities.tcpPortConfiguration ? 15360 : 14336));
     pageStart(body, htmlEscape(m.board + " Network"), Page::Network, &m);
     body += "<div class='top'><h1>Network</h1><span class='m'>" + display(m.network.currentIp) + "</span></div>";
     if (!m.capabilities.writableManagement && m.capabilities.ethernet) {
@@ -789,6 +790,28 @@ std::string renderNetworkPage(const Model& m) {
             }
         }
         body += "</div></details>";
+        if (m.capabilities.wifi) {
+            body += "<details open><summary>Wi-Fi Radio</summary><div class='inside'>"
+                    "<p>Turn the 2.4 GHz radio off (<code>WIFI_OFF</code>; no STA or setup AP) for USB-only use while retaining saved Wi-Fi settings.</p>"
+                    "<form method='POST' action='/wifi' id='wifi-form'><input type='hidden' name='wifi_form' value='1'>"
+                    "<div class='checkline'><input type='checkbox' id='wifi_enabled' name='wifi_enabled' value='1'";
+            if (m.config.wifiEnabled) body += " checked";
+            body += "><label for='wifi_enabled'>Enable Wi-Fi radio</label></div>"
+                    "<button class='restart' type='submit'>Save Wi-Fi radio &amp; Restart</button></form>"
+                    "<p class='m'><strong>Warning:</strong> Disabling stops wireless TCP, WebUI, and Wi-Fi OTA";
+            if (m.capabilities.ethernet) body += " unless Ethernet is active";
+            body += "; restore via USB (<code>CMD_SET_WIFI_ENABLED</code> / <code>CMD_SET_WIFI</code>) or hold PRG/user for 5 seconds at boot.</p>"
+                    "<dialog id='wifi-off-confirm'><h2>Disable Wi-Fi radio?</h2>"
+                    "<p>Wi-Fi STA, setup AP, wireless TCP, WebUI, and Wi-Fi OTA stop after restart; saved Wi-Fi config is retained. "
+                    "Restore over USB (<code>CMD_SET_WIFI_ENABLED</code>=<code>1</code> or <code>CMD_SET_WIFI</code>)";
+            if (m.capabilities.ethernet) body += ", over Ethernet,";
+            body += " or hold PRG/user for 5 seconds at boot to factory-reset into the setup AP.</p>"
+                    "<div class='dialog-actions'><button type='button' onclick=\"this.closest('dialog').close()\" autofocus>Cancel</button>"
+                    "<button type='button' id='wifi-off-yes' class='danger'>Disable Wi-Fi &amp; Restart</button></div></dialog>"
+                    "<script>(()=>{const f=document.getElementById('wifi-form'),c=document.getElementById('wifi_enabled'),d=document.getElementById('wifi-off-confirm'),y=document.getElementById('wifi-off-yes');"
+                    "if(!f||!c||!d||!y)return;let ok=false;f.addEventListener('submit',e=>{if(c.checked||ok)return;e.preventDefault();d.showModal?d.showModal():confirm(d.innerText)&&(ok=true,f.submit());});"
+                    "y.onclick=()=>{ok=y.disabled=true;f.submit();};})();</script></div></details>";
+        }
         if (m.capabilities.wifiReset) body += "<details><summary>Wi-Fi Setup Mode</summary><div class='inside'><p>Clear the saved modem configuration and reboot into the open <code>openHop-Modem-XXXX</code> setup AP.</p><form method='POST' action='/wifi-reset' onsubmit=\"return confirm('Clear saved modem configuration and reboot into Wi-Fi setup AP?');\"><button class='danger' type='submit'>Enter Wi-Fi Setup Mode</button></form><p class='m'>Use this before moving the modem to a different Wi-Fi network.</p></div></details>";
         appendSaveStatus(body);
     }
@@ -859,6 +882,7 @@ std::string renderStatsPage(const Model& m) {
     appendKv(body, "RX packets", number(m.counters.rxPackets)); appendKv(body, "TX packets", number(m.counters.txPackets)); appendKv(body, "CRC errors", number(m.counters.crcErrors)); appendKv(body, "Last RSSI", number(m.counters.lastRssiDbm) + " dBm"); appendKv(body, "Last SNR", fixed(m.counters.lastSnrDb, 1) + " dB"); appendKv(body, "Noise floor", fixed(m.counters.noiseFloorDbm, 1) + " dBm"); appendKv(body, "Die temperature", number(m.dieTemperatureC) + " C"); if (m.capabilities.boardTemperature) appendKv(body, "Board temperature", m.boardTemperatureAvailable ? fixed(m.boardTemperatureC, 1) + " C" : "unknown"); if (m.capabilities.boardFan) appendKv(body, "Cooling fan", m.boardFanEnabled ? "ON" : "OFF");
     body += "</div><h2>Network</h2><div class='grid'>";
     appendKv(body, "Mode", m.config.useStaticIp ? "Static" : "DHCP"); appendKv(body, "Port", number(m.config.tcpPort));
+    if (m.capabilities.wifi) appendKv(body, "Wi-Fi radio", m.config.wifiEnabled ? "Enabled" : "Disabled");
     if (m.network.hasWifiRssi) appendKv(body, "Wi-Fi RSSI", number(m.network.wifiRssiDbm) + " dBm");
     if (m.capabilities.wifiAntennaSelection) appendKv(body, "Wi-Fi antenna", m.config.wifiExternalAntenna ? "External" : "Internal");
     if (m.capabilities.heltecV43Controls) appendKv(body, "Heltec V4.3 external LNA", m.config.heltecV43ExternalLnaEnabled ? "Enabled" : "Bypassed");
@@ -1008,6 +1032,7 @@ std::string renderCountersJson(const Model& m) {
 
 std::string renderNetworkJson(const Model& m) {
     std::string out = "{\"mode\":" + quote(m.config.useStaticIp ? "static" : "dhcp") + ",\"use_static_ip\":" + boolean(m.config.useStaticIp) + ",\"interface\":" + quote(m.network.interfaceName) + ",\"live\":" + boolean(m.network.live) + ",\"current_ip\":" + quote(m.network.currentIp) + ",\"subnet\":" + nullableString(m.network.subnet) + ",\"gateway\":" + nullableString(m.network.gateway) + ",\"dns1\":" + nullableString(m.network.dns1) + ",\"dns2\":" + nullableString(m.network.dns2);
+    if (m.capabilities.wifi) out += ",\"wifi_enabled\":" + boolean(m.config.wifiEnabled);
     if (m.network.hasWifiRssi) out += ",\"wifi_rssi_dbm\":" + number(m.network.wifiRssiDbm);
     if (m.capabilities.ethernet) out += ",\"link\":" + nullableString(m.network.linkState) + ",\"mac\":" + nullableString(m.network.mac) + ",\"tcp_status\":" + nullableString(m.network.tcpStatus);
     out += ",\"tcp_port\":" + number(m.config.tcpPort) + ",\"pymc_token_set\":" + boolean(m.config.tcpTokenSet) + ",\"dhcp_routes\":[";
@@ -1025,6 +1050,7 @@ std::string renderConfigJson(const Model& m) {
     else out += ",\"tcp_token_set\":" + boolean(m.config.tcpTokenSet);
     out += ",\"tcp_port\":" + number(m.config.tcpPort) + ",\"use_static_ip\":" + boolean(m.config.useStaticIp) + ",\"static_ip\":" + nullableString(m.config.staticIp) + ",\"subnet\":" + nullableString(m.config.subnet) + ",\"gateway\":" + nullableString(m.config.gateway) + ",\"dns1\":" + nullableString(m.config.dns1) + ",\"dns2\":" + nullableString(m.config.dns2);
     if (m.capabilities.wifiAntennaSelection) out += ",\"wifi_external_antenna\":" + boolean(m.config.wifiExternalAntenna);
+    if (m.capabilities.wifi) out += ",\"wifi_power_save\":" + boolean(m.config.wifiPowerSave) + ",\"wifi_enabled\":" + boolean(m.config.wifiEnabled);
     if (m.capabilities.heltecV43Controls) out += ",\"heltec_v43_external_lna_enabled\":" + boolean(m.config.heltecV43ExternalLnaEnabled) + ",\"heltec_v43_fem_lna_bypassed\":" + boolean(m.config.heltecV43FemLnaBypassed) + ",\"agc_reset_interval_sec\":" + number(m.config.agcResetIntervalSec);
     out += ",\"gps_enabled\":" + boolean(m.config.gpsEnabled) + ",\"gps_available\":" + boolean(m.capabilities.gps) + "}";
     return out;
